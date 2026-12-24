@@ -7,17 +7,27 @@
  * which includes WebRTC transit both ways but not a browser's playout buffer.
  *
  * Usage: tsx scripts/call-bot.ts --api http://localhost:3001 --wav dir --lines a,b,c [--barge 2] [--out results.json]
+ *        --document file.md [--company "Name"]  calls a new workspace that holds this document, and deletes it afterwards
  *        --record dir  also saves caller.wav, agent.wav (same length, starting when the line opened) and call.json
  */
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { AudioFrame, AudioSource, AudioStream, LocalAudioTrack, Room, RoomEvent, TrackKind, TrackPublishOptions, TrackSource, type RemoteTrack } from '@livekit/rtc-node';
 import { io } from 'socket.io-client';
 import { DEV_REGION_KEYS } from '@debrief/shared/region-keys';
 import { attestRegion } from '../../client/api/region';
-import { REGION_HEADER, SESSION_HEADER, type CallDetailDto, type StartCallResponse } from '@debrief/shared';
+import {
+  FILENAME_HEADER,
+  REGION_HEADER,
+  SESSION_HEADER,
+  WORKSPACE_HEADER,
+  type CallDetailDto,
+  type CreateWorkspaceResponse,
+  type StartCallResponse,
+  type WorkspaceDto,
+} from '@debrief/shared';
 
 const arg = (name: string, fallback?: string) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -30,6 +40,8 @@ const BARGE_TURN = Number(arg('barge', '0'));
 const MHM_TURN = Number(arg('mhm', '0'));
 const OUT = arg('out');
 const RECORD = arg('record');
+const DOCUMENT = arg('document');
+const COMPANY = arg('company', 'Larkspur Cycles')!;
 const ORIGIN = arg('origin', 'http://localhost:5173')!;
 
 const RATE = 16000;
@@ -89,11 +101,37 @@ function writeWav(file: string, pcm: Int16Array) {
 
 const rms = (s: Int16Array) => Math.sqrt(s.reduce((a, v) => a + v * v, 0) / Math.max(1, s.length));
 
+/** Creates a workspace with one document, waits until it is ready, and returns its credential. */
+async function openWorkspace(headers: Record<string, string>, file: string): Promise<string> {
+  const created = await fetch(`${API}/api/workspaces`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: COMPANY }) });
+  if (!created.ok) throw new Error(`create workspace failed: ${created.status} ${await created.text()}`);
+  const { ownerKey, workspace } = (await created.json()) as CreateWorkspaceResponse;
+  const own = { ...headers, [WORKSPACE_HEADER]: `${workspace.workspaceId}.${ownerKey}` };
+  const sent = await fetch(`${API}/api/workspace/documents`, {
+    method: 'POST',
+    headers: { ...own, 'Content-Type': 'application/octet-stream', [FILENAME_HEADER]: encodeURIComponent(basename(file)) },
+    body: readFileSync(file),
+  });
+  if (!sent.ok) throw new Error(`upload failed: ${sent.status} ${await sent.text()}`);
+  for (;;) {
+    await sleep(500);
+    const ws = (await (await fetch(`${API}/api/workspace`, { headers: own })).json()) as WorkspaceDto;
+    const status = ws.documents[0]?.status;
+    if (status === 'failed') throw new Error(`document failed: ${JSON.stringify(ws.documents[0].error)}`);
+    if (status === 'ready') {
+      log('workspace ready', ws.reading, `${ws.textChars} characters`);
+      return own[WORKSPACE_HEADER];
+    }
+  }
+}
+
 async function main() {
   const sessionId = randomUUID();
   // The web host normally vouches for the country; the bot signs its own with the development key.
   const { token } = attestRegion(new Headers({ 'x-vercel-ip-country': 'US', [SESSION_HEADER]: sessionId }), process.env.REGION_PRIVATE_KEY ?? DEV_REGION_KEYS.private);
-  const res = await fetch(`${API}/api/calls`, { method: 'POST', headers: { [SESSION_HEADER]: sessionId, [REGION_HEADER]: token!, Origin: ORIGIN } });
+  const headers: Record<string, string> = { [SESSION_HEADER]: sessionId, [REGION_HEADER]: token!, Origin: ORIGIN };
+  if (DOCUMENT) headers[WORKSPACE_HEADER] = await openWorkspace(headers, DOCUMENT);
+  const res = await fetch(`${API}/api/calls`, { method: 'POST', headers });
   if (!res.ok) throw new Error(`create call failed: ${res.status} ${await res.text()}`);
   const call = (await res.json()) as StartCallResponse;
   log('call created', call.callId, 'prompt v' + call.promptVersion);
@@ -259,7 +297,7 @@ async function main() {
   socket.close();
 
   if (RECORD) {
-    const res = await fetch(`${API}/api/calls/${call.callId}`, { headers: { [SESSION_HEADER]: sessionId } });
+    const res = await fetch(`${API}/api/calls/${call.callId}`, { headers });
     const detail = (await res.json()) as CallDetailDto;
     // The greeting's transcript time is when its first audio left the server; use it to find when the line opened.
     const lineOpenAt = onsets[0] - (detail.turns[0]?.atMs ?? 0);
@@ -272,6 +310,7 @@ async function main() {
 
   const summary = { bargeStops, backchannels, callId: call.callId, promptVersion: call.promptVersion, turns, serverMetrics, review: result, onsets: onsets.length };
   console.log(JSON.stringify(summary, null, 2));
+  if (DOCUMENT) await fetch(`${API}/api/workspace`, { method: 'DELETE', headers });
   if (OUT) writeFileSync(OUT, JSON.stringify(summary, null, 2));
   process.exit(0);
 }

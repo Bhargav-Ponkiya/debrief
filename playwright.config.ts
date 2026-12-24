@@ -7,9 +7,17 @@ import { defineConfig, devices } from '@playwright/test';
  *
  * Local: start the server and client first (`npm run dev`), then `npm run test:e2e`.
  * Against a deployment: E2E_BASE_URL=https://your-app.vercel.app npm run test:e2e
- * The call test uses real providers and spends one call from the quota.
+ * The two call tests use real providers and spend one call each from the quota.
  */
-const caller = resolve(__dirname, 'e2e/fixtures/caller.wav');
+/** What the fake microphone plays: a billing complaint, or questions about the sample handbook. */
+const speaking = (wav: string) => ({
+  args: [
+    '--use-fake-ui-for-media-stream',
+    '--use-fake-device-for-media-stream',
+    `--use-file-for-fake-audio-capture=${resolve(__dirname, 'e2e/fixtures', wav)}`,
+    '--autoplay-policy=no-user-gesture-required',
+  ],
+});
 
 export default defineConfig({
   testDir: './e2e',
@@ -22,9 +30,9 @@ export default defineConfig({
     baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:5173',
     trace: 'retain-on-failure',
     permissions: ['microphone'],
-    launchOptions: {
-      args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${caller}`, '--autoplay-policy=no-user-gesture-required'],
-    },
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'demo', testIgnore: /workspace/, use: { ...devices['Desktop Chrome'], launchOptions: speaking('caller.wav') } },
+    { name: 'workspace', testMatch: /workspace/, use: { ...devices['Desktop Chrome'], launchOptions: speaking('caller-documents.wav') } },
+  ],
 });

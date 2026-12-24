@@ -74,8 +74,8 @@ export function Criteria({ card }: { card: Scorecard }) {
   );
 }
 
-export function Learning({ outcome, recorded = false }: { outcome: LearningOutcome | null; recorded?: boolean }) {
-  if (!outcome) return null;
+export function Learning({ outcome, recorded = false, own = false }: { outcome: LearningOutcome | null; recorded?: boolean; own?: boolean }) {
+  if (!outcome) return <p className="text-sm text-ink-3">Checking whether this call should change the agent…</p>;
   if (outcome.kind === 'skipped') {
     return (
       <div>
@@ -100,7 +100,13 @@ export function Learning({ outcome, recorded = false }: { outcome: LearningOutco
       <p className="font-medium">
         The agent learned from this call: v{outcome.fromVersion} → v{outcome.toVersion}
       </p>
-      <p className="mt-1 text-sm text-ink-2">{recorded ? 'From the next call on, the agent follows this guideline.' : 'Every caller from now on gets this guideline.'}</p>
+      <p className="mt-1 text-sm text-ink-2">
+        {recorded
+          ? 'From the next call on, the agent follows this guideline.'
+          : own
+            ? 'Your agent follows this guideline from the next call on.'
+            : 'Every caller from now on gets this guideline.'}
+      </p>
       <div className="mt-3 overflow-hidden rounded-xl border border-line font-mono text-[0.82rem] leading-relaxed" aria-label="Guideline change">
         {change.removed && (
           <p className="flex gap-2 bg-fail-bg px-3 py-2 text-ink">
@@ -116,7 +122,7 @@ export function Learning({ outcome, recorded = false }: { outcome: LearningOutco
         )}
       </div>
       {change.added?.rationale && <p className="mt-2 text-sm text-ink-3">Why: {change.added.rationale}</p>}
-      {!recorded && (
+      {!recorded && !own && (
         <Link to="/history#evolution" className="mt-3 inline-block text-sm font-medium underline underline-offset-4">
           See the full version history
         </Link>

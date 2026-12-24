@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Mic, ShieldCheck, TrendingUp } from 'lucide-react';
+import { ArrowRight, FileText, FileUp, Phone, Play } from 'lucide-react';
 import { Link } from 'react-router';
 import { LEARNING_THRESHOLD, SCENARIOS, type PromptVersionDto } from '@debrief/shared';
 import { StartButton } from '../components/StartButton';
@@ -8,22 +8,40 @@ import { useServer } from '../lib/useServer';
 import { timeAgo } from '../lib/site';
 
 const STEPS = [
+  { title: 'It reads', body: 'Drop in a PDF, a text file or a web page. The agent is ready within seconds.' },
+  { title: 'It answers', body: 'Call it from the browser and interrupt whenever you like. The passage behind each answer shows up as it speaks.' },
+  { title: 'It admits gaps', body: 'If the documents don’t say, it tells the caller so and takes a message for your team.' },
   {
-    Icon: Mic,
-    title: 'Call',
-    body: 'Talk to Sarah, the support agent for NovaTel, a fictional phone carrier. Speak naturally and interrupt her whenever you like.',
-  },
-  {
-    Icon: ShieldCheck,
-    title: 'Review',
-    body: 'When you hang up, a second model scores the call on five criteria and quotes the evidence. Speed and dead air are measured, not guessed.',
-  },
-  {
-    Icon: TrendingUp,
-    title: 'Improve',
-    body: `Below ${LEARNING_THRESHOLD} points, the reviewer can propose one new guideline. Guard rails check it before the next caller hears the change.`,
+    title: 'It gets reviewed',
+    body: `A second model scores every call. Below ${LEARNING_THRESHOLD} points it can propose one new guideline, which has to pass fixed checks.`,
   },
 ];
+
+/** A question, the spoken answer and the passage behind it, from the sample handbook. */
+function Example() {
+  return (
+    <figure className="example" aria-labelledby="example-caption">
+      <p className="example-step ml-auto w-fit max-w-[85%] rounded-2xl rounded-tr-sm bg-ink px-4 py-2.5 text-bg" style={{ '--i': 1 } as React.CSSProperties}>
+        How much is a full service?
+      </p>
+      <p className="example-step mt-4 w-fit max-w-[90%] rounded-2xl rounded-tl-sm bg-surface-2 px-4 py-2.5" style={{ '--i': 3 } as React.CSSProperties}>
+        A full service is $120. It includes everything in the basic service, plus wheel truing, new cables and a deep clean.
+      </p>
+      <div className="example-step mt-3 rounded-xl border border-line bg-bg p-3.5" style={{ '--i': 5 } as React.CSSProperties}>
+        <p className="flex items-center gap-1.5 text-sm font-semibold">
+          <FileText size={15} aria-hidden="true" /> larkspur-cycles-handbook.md
+        </p>
+        <p className="mt-1.5 text-sm leading-relaxed text-ink-2">
+          A basic service costs $45 and includes a brake and gear adjustment, a chain clean and a safety check.{' '}
+          <mark className="mark example-mark">A full service costs $120 and adds wheel truing, new cables and a deep clean.</mark>
+        </p>
+      </div>
+      <figcaption id="example-caption" className="mt-4 text-xs text-ink-3">
+        An example with the sample handbook of a made-up bike shop.
+      </figcaption>
+    </figure>
+  );
+}
 
 function AgentCard() {
   const { phase } = useServer();
@@ -83,83 +101,98 @@ export function Home() {
   const recordedOnly = region !== null && !region.live;
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6">
-      <section className="grid gap-10 py-12 sm:py-16 lg:grid-cols-[1.35fr_1fr] lg:items-center lg:py-20">
+      <section className="grid gap-10 py-10 sm:py-16 lg:grid-cols-[1.25fr_1fr] lg:items-center lg:gap-14 lg:py-20">
         <div className="fade-in">
-          <p className="eyebrow">Live voice AI demo</p>
-          <h1 className="mt-3 text-4xl font-semibold leading-[1.05] tracking-tight text-balance sm:text-5xl lg:text-6xl">
-            {recordedOnly ? 'Hear an AI support agent take a call. Then see it graded.' : 'Call an AI support agent. Then watch it grade itself.'}
-          </h1>
+          <h1 className="text-4xl font-semibold leading-[1.05] tracking-tight text-balance sm:text-5xl lg:text-6xl">Your documents, answering the phone</h1>
           <p className="mt-5 max-w-xl text-lg text-ink-2 text-pretty">
-            Debrief is a real-time voice agent that reviews every call it takes and, when it falls short, teaches itself one guideline for the next caller.
+            Give Debrief your company’s documents. It answers your customers by voice, shows where each answer comes from, and says so when it doesn’t know.
           </p>
           <div className="mt-7 flex flex-wrap items-center gap-3">
-            <StartButton />
-            <Link to="/how-it-works" className="btn btn-ghost">
-              How it works
-            </Link>
-          </div>
-          {recordedOnly ? (
-            <p className="mt-4 text-sm text-ink-3">1 minute 14 seconds, with sound · no microphone needed</p>
-          ) : (
-            <p className="mt-4 text-sm text-ink-3">
-              Needs a microphone · calls last up to 3 minutes · your audio is never recorded ·{' '}
-              <Link to="/recorded-call" className="font-medium text-ink-2 underline underline-offset-4 hover:text-ink">
-                or hear a sample call
+            {recordedOnly ? (
+              <Link to="/recorded-call" className="btn btn-primary">
+                <Play size={16} aria-hidden="true" /> Play a recorded call
               </Link>
-            </p>
-          )}
+            ) : (
+              <>
+                <Link to="/setup" className="btn btn-primary">
+                  <FileUp size={16} aria-hidden="true" /> Use your documents
+                </Link>
+                <a href="#novatel" className="btn btn-ghost">
+                  <Phone size={16} aria-hidden="true" /> Call the demo company
+                </a>
+              </>
+            )}
+          </div>
+          <p className="mt-4 text-sm text-ink-3">
+            {recordedOnly ? (
+              '1 minute 14 seconds, with sound. No microphone needed.'
+            ) : (
+              <>
+                Free, no account. Calls need a microphone and last up to 3 minutes.{' '}
+                <Link to="/recorded-call" className="font-medium text-ink-2 underline underline-offset-4 hover:text-ink">
+                  Hear a recorded one
+                </Link>
+              </>
+            )}
+          </p>
         </div>
-        <AgentCard />
+        <Example />
       </section>
 
       <section aria-labelledby="steps" className="border-t border-line py-12">
-        <h2 id="steps" className="eyebrow">
-          How a call works
+        <h2 id="steps" className="text-2xl font-semibold tracking-tight">
+          What happens
         </h2>
-        <ol className="mt-6 grid gap-4 sm:grid-cols-3">
-          {STEPS.map(({ Icon, title, body }, i) => (
-            <li key={title} className="card p-5">
-              <div className="flex items-center gap-3">
-                <span className="grid h-9 w-9 place-items-center rounded-full bg-accent text-accent-ink">
-                  <Icon size={18} aria-hidden="true" />
-                </span>
-                <span className="font-mono text-xs text-ink-3">0{i + 1}</span>
-              </div>
-              <h3 className="mt-4 text-lg font-semibold">{title}</h3>
-              <p className="mt-1.5 text-sm text-ink-2">{body}</p>
+        <ol className="mt-6 grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
+          {STEPS.map(({ title, body }) => (
+            <li key={title} className="border-l-2 border-accent pl-4">
+              <h3 className="font-semibold">{title}</h3>
+              <p className="mt-1 text-sm text-ink-2">{body}</p>
             </li>
           ))}
         </ol>
+        <Link to="/how-it-works" className="mt-7 inline-flex items-center gap-1 text-sm font-medium underline decoration-line-strong underline-offset-4 hover:decoration-ink">
+          How it works in detail <ArrowRight size={14} aria-hidden="true" />
+        </Link>
       </section>
 
-      {!recordedOnly && (
-        <section aria-labelledby="scenarios" className="border-t border-line py-12">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 id="scenarios" className="text-2xl font-semibold tracking-tight">
-                Not sure what to say?
-              </h2>
-              <p className="mt-1 text-ink-2">Pick a situation. The lines stay on screen during the call.</p>
+      <section id="novatel" aria-labelledby="novatel-title" className="scroll-mt-14 border-t border-line py-12">
+        <div className="grid gap-8 lg:grid-cols-[1.25fr_1fr] lg:items-center">
+          <div>
+            <h2 id="novatel-title" className="text-2xl font-semibold tracking-tight">
+              No documents? Call NovaTel
+            </h2>
+            <p className="mt-2 max-w-xl text-ink-2">
+              Sarah handles support for NovaTel, a made-up phone company. She is one shared agent, so what she learns from your call changes the next caller’s.
+            </p>
+            <div className="mt-5">
+              <StartButton />
             </div>
           </div>
-          <div className="mt-6 grid gap-4 md:grid-cols-3">
-            {SCENARIOS.map((s) => (
-              <article key={s.id} className="card flex flex-col p-5">
-                <h3 className="font-semibold">{s.title}</h3>
-                <p className="mt-1 text-sm text-ink-2">{s.summary}</p>
-                <ul className="mt-4 flex-1 space-y-2 border-l-2 border-accent pl-3 text-sm text-ink">
-                  {s.lines.map((l) => (
-                    <li key={l}>“{l}”</li>
-                  ))}
-                </ul>
-                <div className="mt-5">
-                  <StartButton scenario={s.id} label="Call about this" variant="ghost" />
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
-      )}
+          <AgentCard />
+        </div>
+        {!recordedOnly && (
+          <>
+            <h3 className="mt-10 font-semibold">Not sure what to say? Pick a situation</h3>
+            <div className="mt-4 grid gap-4 md:grid-cols-3">
+              {SCENARIOS.map((s) => (
+                <article key={s.id} className="card flex flex-col p-5">
+                  <h4 className="font-semibold">{s.title}</h4>
+                  <p className="mt-1 text-sm text-ink-2">{s.summary}</p>
+                  <ul className="mt-4 flex-1 space-y-2 border-l-2 border-accent pl-3 text-sm text-ink">
+                    {s.lines.map((l) => (
+                      <li key={l}>“{l}”</li>
+                    ))}
+                  </ul>
+                  <div className="mt-5">
+                    <StartButton scenario={s.id} label="Call about this" variant="ghost" />
+                  </div>
+                </article>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
     </div>
   );
 }

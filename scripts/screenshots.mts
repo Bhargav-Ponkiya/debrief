@@ -1,9 +1,9 @@
 /**
  * Captures the UI at 375 / 768 / 1440 px in light and dark themes, including a live call
- * (fake microphone) and its review. Output: audit-screens/after/ (gitignored).
+ * (fake microphone) and its review, for the NovaTel demo and for a workspace. Output: audit-screens/after/ (gitignored).
  *
- * Usage: npx tsx scripts/screenshots.mts [baseUrl]   (default http://localhost:5173)
- * Spends one real call per width.
+ * Usage: npx tsx scripts/screenshots.mts [baseUrl] [demo|workspace] [375,1440]   (default http://localhost:5173, both parts, three widths)
+ * Spends one real call per width and part.
  */
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -11,8 +11,8 @@ import { chromium, type Page } from '@playwright/test';
 
 const BASE = process.argv[2] ?? 'http://localhost:5173';
 const OUT = resolve('audit-screens/after');
-const WIDTHS = [375, 768, 1440];
-const caller = resolve('e2e/fixtures/caller.wav');
+const WIDTHS = (process.argv[4] ?? '375,768,1440').split(',').map(Number);
+const ONLY = process.argv[3];
 mkdirSync(OUT, { recursive: true });
 
 async function both(page: Page, name: string, width: number) {
@@ -23,15 +23,71 @@ async function both(page: Page, name: string, width: number) {
   }
 }
 
-const browser = await chromium.launch({
-  args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${caller}`, '--autoplay-policy=no-user-gesture-required'],
-});
+const launch = (wav: string) =>
+  chromium.launch({
+    args: [
+      '--use-fake-ui-for-media-stream',
+      '--use-fake-device-for-media-stream',
+      `--use-file-for-fake-audio-capture=${resolve('e2e/fixtures', wav)}`,
+      '--autoplay-policy=no-user-gesture-required',
+    ],
+  });
+
+/** Setup, workspace, a call about the sample handbook and its review. The workspace is deleted afterwards. */
+async function workspaceFlow(width: number) {
+  const browser = await launch('caller-documents.wav');
+  const page = await browser.newPage({ viewport: { width, height: width < 500 ? 812 : 900 }, permissions: ['microphone'] });
+  const shot = (name: string, fullPage = false) => page.screenshot({ path: `${OUT}/${name}-${width}-light.png`, fullPage });
+  await page.goto(`${BASE}/setup`);
+  const sample = page.getByRole('button', { name: 'Try the sample handbook' });
+  await sample.waitFor({ timeout: 90_000 });
+  await both(page, 'setup', width);
+  await sample.click();
+  await page.getByText('Your agent is ready to answer').waitFor({ timeout: 60_000 });
+  await both(page, 'workspace', width);
+  await page.getByRole('button', { name: 'Call your agent' }).click();
+  await page.getByRole('button', { name: 'Allow microphone and call' }).click();
+  const transcript = page.getByRole('list', { name: 'Transcript' });
+  await transcript.locator('mark').first().waitFor({ timeout: 60_000 });
+  await page.waitForTimeout(1200);
+  await shot('workspace-call-sourced');
+  await transcript.getByText('Not in the documents').waitFor({ timeout: 60_000 });
+  await page.waitForTimeout(1500);
+  await shot('workspace-call-unknown');
+  await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: `${OUT}/workspace-call-unknown-${width}-dark.png` });
+  await page.evaluate(() => (document.documentElement.dataset.theme = 'light'));
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.getByText('Sent to the team').waitFor();
+  await page.waitForTimeout(8000);
+  await page.getByRole('button', { name: 'End call' }).click();
+  await page.getByText('out of 100').waitFor({ timeout: 90_000 });
+  await page.waitForTimeout(1800);
+  await both(page, 'workspace-review', width);
+  await page.getByRole('link', { name: 'Workspace', exact: true }).click();
+  await page.getByRole('link', { name: /long$/ }).waitFor();
+  await both(page, 'workspace-after-call', width);
+  await page.getByRole('button', { name: 'Delete this workspace now' }).click();
+  await shot('workspace-delete');
+  await page.getByRole('button', { name: 'Delete workspace' }).click();
+  await page.waitForURL(/\/setup$/);
+  await browser.close();
+}
+
+if (ONLY !== 'demo')
+  for (const width of WIDTHS) {
+    await workspaceFlow(width);
+    console.log('captured workspace', width);
+  }
+if (ONLY === 'workspace') process.exit(0);
+
+const browser = await launch('caller.wav');
 for (const width of WIDTHS) {
   const ctx = await browser.newContext({ viewport: { width, height: width < 500 ? 812 : 900 }, permissions: ['microphone'], reducedMotion: 'reduce' });
   const page = await ctx.newPage();
   await page.goto(`${BASE}/`);
-  await page.getByRole('button', { name: 'Start a call' }).waitFor({ state: 'visible' });
-  await page.waitForFunction(() => !document.querySelector('button[aria-disabled="true"]'), null, { timeout: 90_000 });
+  await page.getByRole('button', { name: 'Start a call' }).waitFor({ state: 'visible', timeout: 90_000 });
   await both(page, 'home', width);
   for (const [path, name] of [
     ['/how-it-works', 'how'],

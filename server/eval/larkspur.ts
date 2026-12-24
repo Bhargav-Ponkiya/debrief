@@ -62,7 +62,7 @@ export const ANSWERABLE: Question[] = [
   { ask: 'I am ordering something for two hundred dollars. How much is delivery?', expect: [/\b25\b/], source: /Delivery/ },
   { ask: 'Can I pay for a new bike in instalments?', expect: [/\b6\b|six/i], source: /Payment/ },
   { ask: 'Do you give cash for my old bike?', expect: [/new bike|towards/i], source: /Trade/ },
-  { ask: 'Who pays for shipping if the bike arrives damaged?', expect: [/\bwe\b|\bus\b/i], source: /Returns/ },
+  { ask: 'Who pays for shipping if the bike arrives damaged?', expect: [/\b(we|Larkspur Cycles|the shop)\b[^.]*\b(pay|pays|cover|covers)\b/i], source: /Returns/ },
   { ask: 'When is the club ride?', expect: [/first Sunday/i, /\b8\b/], source: /Partner/ },
 ];
 

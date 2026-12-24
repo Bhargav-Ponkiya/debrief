@@ -71,7 +71,7 @@ export function RecordedCallPage() {
     const el = audio.current;
     if (!el || el.paused) return { mic: 0, agent: 0 };
     const i = Math.floor((el.currentTime * 1000) / stepMs);
-    return { mic: (caller[i] ?? 0) / 220, agent: (agent[i] ?? 0) / 220 };
+    return { mic: (caller[i] ?? 0) / 100, agent: (agent[i] ?? 0) / 100 };
   }, []);
 
   const toggle = () => {
@@ -111,7 +111,8 @@ export function RecordedCallPage() {
           </div>
           <div className="flex flex-1 items-center justify-center py-4 sm:py-8">
             <Orb
-              compact
+              size="compact"
+              quiet
               state={started ? stateAt(ms) : 'listening'}
               label={!started ? 'Press play, with sound on' : playing ? undefined : 'Paused'}
               levels={levels}

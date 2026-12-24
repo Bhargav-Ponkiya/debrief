@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { LocalAudioTrack, Room } from 'livekit-client';
+import type { LocalAudioTrack, RemoteAudioTrack, Room } from 'livekit-client';
 import type { Socket } from 'socket.io-client';
-import type { AgentState, ApiErrorBody, ClientToServerEvents, ErrorCode, ServerToClientEvents, TranscriptTurn, TurnMetrics } from '@debrief/shared';
+import type { AgentState, ApiErrorBody, ClientToServerEvents, ErrorCode, Grounding, ServerToClientEvents, SourceRef, TranscriptTurn, TurnMetrics } from '@debrief/shared';
 import { API_URL, ApiError, api } from '../lib/api';
 import { getSessionId } from '../lib/session';
 
@@ -23,6 +23,10 @@ export interface CallState {
   /** The agent's reply as it is generated, before it is committed as a turn. */
   streaming: string;
   streamingId: number;
+  /** Where the reply being spoken comes from. Arrives before its first word. */
+  about: { replyId: number; grounding: Grounding; sources: SourceRef[] } | null;
+  /** True for a moment after the caller cuts the agent off. */
+  cutIn: boolean;
   metrics: TurnMetrics[];
   promptVersion: number | null;
   maxCallSeconds: number;
@@ -42,6 +46,8 @@ const initial: CallState = {
   partial: '',
   streaming: '',
   streamingId: 0,
+  about: null,
+  cutIn: false,
   metrics: [],
   promptVersion: null,
   maxCallSeconds: 180,
@@ -58,7 +64,14 @@ function withTimeout<T>(p: Promise<T>, ms: number, code: ErrorCode): Promise<T> 
 
 type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
-export function useCall() {
+/** How long the orb shows that the caller cut in. */
+const CUT_IN_MS = 1100;
+
+/** Loudness of a track as the browser hears it, 0 to 1. */
+type Meter = { read: () => number; stop: () => void };
+
+/** `credential` names the workspace to call; without one the call goes to the NovaTel demo. */
+export function useCall(credential: string | null = null) {
   const [state, setState] = useState<CallState>(initial);
   const patch = useCallback((p: Partial<CallState> | ((s: CallState) => Partial<CallState>)) => setState((s) => ({ ...s, ...(typeof p === 'function' ? p(s) : p) })), []);
 
@@ -66,6 +79,7 @@ export function useCall() {
   const socketRef = useRef<ClientSocket | null>(null);
   const trackRef = useRef<LocalAudioTrack | null>(null);
   const audioEls = useRef<HTMLMediaElement[]>([]);
+  const meters = useRef<{ mic?: Meter; agent?: Meter }>({});
   const endedRef = useRef(false);
   const stageRef = useRef<Stage>('idle');
   useEffect(() => {
@@ -82,6 +96,9 @@ export function useCall() {
     trackRef.current = null;
     for (const el of audioEls.current) el.remove();
     audioEls.current = [];
+    meters.current.mic?.stop();
+    meters.current.agent?.stop();
+    meters.current = {};
   }, []);
 
   const fail = useCallback(
@@ -113,11 +130,20 @@ export function useCall() {
       return fail('MIC_NOT_FOUND', (err as Error)?.message);
     }
     trackRef.current = track;
+    const meter = (t: Parameters<typeof lk.createAudioAnalyser>[0]): Meter | undefined => {
+      try {
+        const a = lk.createAudioAnalyser(t, { fftSize: 512, smoothingTimeConstant: 0.4, minDecibels: -75, maxDecibels: -20 });
+        return { read: a.calculateVolume, stop: () => void a.cleanup() };
+      } catch {
+        return undefined; // the orb falls back to LiveKit's own, slower, level
+      }
+    };
+    meters.current.mic = meter(track);
     patch({ stage: 'connecting' });
 
     try {
       // 2. Reserve the call (limits are checked here).
-      const call = await api.startCall();
+      const call = await api.startCall(credential);
       patch({ callId: call.callId, promptVersion: call.promptVersion, maxCallSeconds: call.maxCallSeconds });
 
       // 3. Control channel.
@@ -139,12 +165,17 @@ export function useCall() {
       socket.on('transcript:partial', ({ text }) => patch({ partial: text }));
       // A new reply id means the previous one was dropped (e.g. the caller kept talking).
       socket.on('agent:delta', ({ replyId, text }) => patch((s) => (replyId === s.streamingId ? { streaming: s.streaming + text } : { streaming: text, streamingId: replyId })));
-      socket.on('transcript:turn', (turn) =>
+      socket.on('agent:sources', (about) => patch({ about }));
+      socket.on('transcript:turn', (turn) => {
+        if (turn.interrupted) {
+          patch({ cutIn: true });
+          setTimeout(() => patch({ cutIn: false }), CUT_IN_MS);
+        }
         patch((s) => ({
           turns: [...s.turns, turn],
           ...(turn.speaker === 'customer' ? { partial: '' } : { streaming: '' }),
-        })),
-      );
+        }));
+      });
       socket.on('turn:metrics', (m) => patch((s) => ({ metrics: [...s.metrics, m] })));
       socket.on('call:warning', ({ secondsLeft }) => patch({ warning: `${secondsLeft} seconds left in this demo call.` }));
       socket.on('call:error', (e: ApiErrorBody & { fatal: boolean }) => {
@@ -178,6 +209,7 @@ export function useCall() {
         el.setAttribute('aria-hidden', 'true');
         document.body.appendChild(el);
         audioEls.current.push(el);
+        meters.current.agent = meter(remote as RemoteAudioTrack);
         socket.emit('call:media-ready');
       });
       room.on(lk.RoomEvent.AudioPlaybackStatusChanged, () => patch({ needsAudioUnlock: !room.canPlaybackAudio }));
@@ -194,7 +226,7 @@ export function useCall() {
       if (err instanceof ApiError) return fail(err.code, err.detail);
       return fail('INTERNAL', (err as Error)?.message);
     }
-  }, [fail, patch, teardown]);
+  }, [credential, fail, patch, teardown]);
 
   const hangup = useCallback(() => {
     if (stageRef.current !== 'live' && stageRef.current !== 'connecting') return;
@@ -229,13 +261,13 @@ export function useCall() {
     setState(initial);
   }, [teardown]);
 
-  /** 0–1 levels for the orb, read every animation frame without re-rendering. */
+  /** Loudness for the orb, 0 to 1, read on every animation frame without re-rendering. */
   const levels = useCallback(() => {
     const room = roomRef.current;
     if (!room) return { mic: 0, agent: 0 };
-    let agent = 0;
-    for (const p of room.remoteParticipants.values()) agent = Math.max(agent, p.audioLevel);
-    return { mic: room.localParticipant.audioLevel, agent };
+    const { mic, agent } = meters.current;
+    const reported = () => Math.max(0, ...[...room.remoteParticipants.values()].map((p) => p.audioLevel));
+    return { mic: (mic ? mic.read() : room.localParticipant.audioLevel) * 1.8, agent: (agent ? agent.read() : reported()) * 1.8 };
   }, []);
 
   // Closing the tab hangs up cleanly.

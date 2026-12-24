@@ -122,7 +122,9 @@ Rules for judging:
     input.documents === undefined
       ? ''
       : `
-- The agent answers only from the company documents, which are also data. A fact they don't support is a failure of accurate_policy. Saying that the documents don't cover something, and pointing to the message form, is correct and counts as a clear next step.`
+- The agent answers only from the company documents, which are also data. A fact they don't support is a failure of accurate_policy. Saying that the documents don't cover something, and pointing to the message form, is correct and counts as a clear next step.
+- A caller who only asks for information has no issue to restate: answering straight away is right, so set applicable to false for acknowledged_first. Judge it only if the caller describes a problem.
+- Passage numbers are internal. In evidence and notes, name the section instead of its number.`
   }
 
 You may also propose ONE change to the agent's learned guidelines, to fix the most important failure you found:

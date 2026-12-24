@@ -1,15 +1,19 @@
 import { useEffect, useState } from 'react';
 import { Gauge, Loader2, Mic, MicOff, PhoneOff, Volume2 } from 'lucide-react';
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
-import { SCENARIOS, median } from '@debrief/shared';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
+import { SCENARIOS, median, type WorkspaceDto } from '@debrief/shared';
 import { useCall } from '../call/useCall';
 import { Orb } from '../call/Orb';
+import { Sources } from '../call/Sources';
 import { Transcript } from '../call/Transcript';
 import { ErrorPanel } from '../components/ErrorPanel';
+import { api } from '../lib/api';
+import { SAMPLE, SAMPLE_QUESTIONS } from '../lib/documents';
 import { formatClock, formatMs } from '../lib/site';
 import { useServer } from '../lib/useServer';
+import { credentialFor, savedWorkspaces } from '../lib/workspace';
 
-function Primer({ onStart, disabled }: { onStart: () => void; disabled: boolean }) {
+function Primer({ onStart, disabled, company }: { onStart: () => void; disabled: boolean; company: string | null }) {
   return (
     <div className="mx-auto max-w-lg fade-in">
       <div className="card p-6 sm:p-8">
@@ -18,13 +22,14 @@ function Primer({ onStart, disabled }: { onStart: () => void; disabled: boolean 
         </span>
         <h1 className="mt-5 text-2xl font-semibold tracking-tight">Your browser will ask for the microphone</h1>
         <p className="mt-3 text-ink-2">
-          Sarah needs to hear you. Your voice streams to the agent in real time. Audio is never stored; the transcript and its review are kept for 30 days.
+          {company ? `The agent for ${company}` : 'Sarah'} needs to hear you. Audio is never stored. The transcript and its review are kept for{' '}
+          {company ? 'up to 30 days, or until you delete the workspace' : '30 days'}.
         </p>
-        <ul className="mt-4 space-y-1.5 text-sm text-ink-2">
-          <li>• Headphones give the best experience; speakers work too.</li>
-          <li>• Interrupt any time. She’ll stop and listen.</li>
-          <li>• Speech is processed by Deepgram and Google Gemini, so please don’t share real personal details.</li>
-          <li>• For visitors aged 18 and over, as Google’s terms require.</li>
+        <ul className="mt-4 list-disc space-y-1.5 pl-5 text-sm text-ink-2 marker:text-ink-3">
+          <li>Headphones work best; speakers are fine too.</li>
+          <li>Interrupt any time. The agent stops and listens.</li>
+          <li>Deepgram and Google Gemini process your speech, so please don’t share real personal details.</li>
+          <li>For visitors aged 18 and over, as Google’s terms require.</li>
         </ul>
         <button type="button" className="btn btn-primary mt-6 w-full sm:w-auto" onClick={onStart} disabled={disabled} autoFocus>
           <Mic size={16} aria-hidden="true" /> Allow microphone and call
@@ -57,7 +62,7 @@ function CueCard({ initial }: { initial: string | null }) {
       <ol className="mt-2 space-y-1.5 text-sm">
         {scenario.lines.map((l, i) => (
           <li key={l} className="flex gap-2">
-            <span className="font-mono text-xs leading-5 text-ink-3">{i + 1}</span>“{l}”
+            <span className="tabular text-xs leading-5 text-ink-3">{i + 1}</span>“{l}”
           </li>
         ))}
       </ol>
@@ -73,34 +78,45 @@ function Countdown({ since, max }: { since: number | null; max: number }) {
   }, []);
   const left = since ? max - (now - since) / 1000 : max;
   return (
-    <span className={`chip tabular font-mono ${left < 20 ? 'border-fail/40 text-fail' : ''}`} aria-label={`${Math.round(left)} seconds left`}>
+    <span className={`chip tabular ${left < 20 ? 'border-fail/40 text-fail' : ''}`} aria-label={`${Math.round(left)} seconds left`}>
       {formatClock(left)} left
     </span>
   );
 }
 
+/** A call to the NovaTel demo, or, under /w/:workspaceId, to an agent that answers from that workspace's documents. */
 export function CallPage() {
   const [params] = useSearchParams();
+  const { workspaceId } = useParams();
+  const [credential] = useState(() => (workspaceId ? credentialFor(workspaceId) : null));
+  const [savedName] = useState(() => (workspaceId ? (savedWorkspaces().find((w) => w.id === workspaceId)?.name ?? 'your company') : null));
+  const base = workspaceId ? `/w/${workspaceId}` : '';
   const navigate = useNavigate();
   const { phase, region } = useServer();
-  const { state, start, hangup, toggleMute, unlockAudio, reset, levels } = useCall();
+  const { state, start, hangup, toggleMute, unlockAudio, reset, levels } = useCall(credential);
   const { stage, error, metrics } = state;
+  const [workspace, setWorkspace] = useState<WorkspaceDto | null>(null);
 
   // Once the call is over, the results page takes it from here.
   useEffect(() => {
-    if (stage === 'ended' && state.callId) navigate(`/calls/${state.callId}`, { replace: true });
-  }, [stage, state.callId, navigate]);
+    if (stage === 'ended' && state.callId) navigate(`${base}/calls/${state.callId}`, { replace: true });
+  }, [stage, state.callId, navigate, base]);
 
   useEffect(() => {
     document.title = stage === 'live' ? '● On a call · Debrief' : 'Call · Debrief';
   }, [stage]);
 
+  useEffect(() => {
+    if (credential && phase === 'ready') api.workspace(credential).then(setWorkspace, () => undefined);
+  }, [credential, phase]);
+
+  if (workspaceId && !credential) return <Navigate to={base} replace />;
   if (region && !region.live && (stage === 'idle' || error?.code === 'REGION_RESTRICTED')) return <Navigate to="/recorded-call" replace />;
 
   if (stage === 'idle') {
     return (
       <div className="px-4 py-12 sm:py-20">
-        <Primer onStart={() => void start()} disabled={phase !== 'ready' || !region} />
+        <Primer company={workspace?.name ?? savedName} onStart={() => void start()} disabled={phase !== 'ready' || !region} />
         {phase !== 'ready' && <p className="mt-4 text-center text-sm text-ink-3">The button unlocks once the server is awake.</p>}
       </div>
     );
@@ -123,8 +139,8 @@ export function CallPage() {
               Play a recorded call
             </Link>
           )}
-          <Link to="/" className="text-sm font-medium text-ink-2 underline underline-offset-4">
-            Back to home
+          <Link to={base || '/'} className="text-sm font-medium text-ink-2 underline underline-offset-4">
+            {base ? 'Back to the workspace' : 'Back to home'}
           </Link>
         </div>
       </div>
@@ -134,10 +150,48 @@ export function CallPage() {
   const latest = metrics[metrics.length - 1];
   const med = median(metrics.map((m) => m.totalMs));
   const connecting = stage === 'mic' || stage === 'connecting';
+  const about = state.about?.replyId === state.streamingId ? state.about : null;
+  const isSample = workspace?.documents.some((d) => d.name === SAMPLE.file) ?? false;
+  const empty = state.turns.length === 0 && !state.partial && !state.streaming;
+
+  const transcript = (
+    <section
+      aria-label="Live transcript"
+      className={`card flex flex-col p-4 ${base ? 'min-h-[320px] sm:p-6 lg:h-[calc(100dvh-9rem)] lg:min-h-[480px]' : 'max-h-[60vh] min-h-[220px] lg:max-h-none lg:flex-1'}`}
+    >
+      <h2 className="eyebrow mb-3">{base ? 'Answers and their sources' : 'Transcript'}</h2>
+      {/* On phones a workspace call scrolls with the page, so a source or a form is never squeezed into a small box. */}
+      <div className={`min-h-0 flex-1 pr-1 ${base ? 'lg:overflow-y-auto' : 'overflow-y-auto'}`} data-scroll>
+        {empty ? (
+          <p className="text-sm text-ink-3">{connecting ? 'Connecting the call…' : 'The agent will greet you in a moment.'}</p>
+        ) : (
+          <Transcript
+            turns={state.turns}
+            partial={state.partial}
+            streaming={state.streaming ? { text: state.streaming, grounding: about?.grounding, sources: about?.sources } : null}
+            live
+            aside={
+              base
+                ? (row, question) =>
+                    row.grounding && row.grounding !== 'chat' ? (
+                      <Sources grounding={row.grounding} sources={row.sources} reply={row.text} question={question} callId={state.callId} credential={credential} live />
+                    ) : null
+                : undefined
+            }
+          />
+        )}
+      </div>
+    </section>
+  );
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[1fr_380px] lg:py-10">
-      <section aria-label="Call" className="card flex min-h-[420px] flex-col p-4 sm:p-6">
+    <div
+      className={`mx-auto grid max-w-6xl gap-4 [&>*]:min-w-0 px-4 py-4 sm:gap-6 sm:px-6 sm:py-6 lg:py-8 ${base ? 'lg:grid-cols-[340px_1fr] lg:items-start' : 'lg:grid-cols-[1fr_380px]'}`}
+    >
+      <section
+        aria-label="Call"
+        className={`card p-4 sm:p-6 ${base ? 'call-bar sticky top-16 z-20 lg:top-20 lg:flex lg:min-h-[480px] lg:flex-col' : 'flex min-h-[420px] flex-col'}`}
+      >
         <div className="flex flex-wrap items-center gap-2">
           {stage === 'live' ? (
             <span className="chip text-ink">
@@ -149,17 +203,17 @@ export function CallPage() {
               {stage === 'mic' ? 'Waiting for microphone' : stage === 'ending' ? 'Ending call' : 'Connecting'}
             </span>
           )}
-          {state.promptVersion !== null && <span className="chip">Agent v{state.promptVersion}</span>}
-          <span className="chip tabular font-mono" title="Server-measured: end of your speech → first audio of the reply">
+          {!base && state.promptVersion !== null && <span className="chip">Agent v{state.promptVersion}</span>}
+          <span className="chip tabular" title="Measured on the server, from the end of your speech to the first sound of the reply">
             <Gauge size={12} aria-hidden="true" />
-            {latest ? `last reply ${formatMs(latest.totalMs)}` : 'reply latency —'}
-            {med !== null && metrics.length > 1 ? ` · median ${formatMs(med)}` : ''}
+            {latest ? `last reply ${formatMs(latest.totalMs)}` : 'no replies yet'}
+            {!base && med !== null && metrics.length > 1 ? ` · median ${formatMs(med)}` : ''}
           </span>
           <span className="ml-auto">{stage === 'live' && <Countdown since={state.liveSince} max={state.maxCallSeconds} />}</span>
         </div>
 
-        <div className="flex flex-1 items-center justify-center py-8">
-          <Orb state={connecting ? 'connecting' : state.agentState} levels={levels} muted={state.muted} />
+        <div className={`flex flex-1 items-center ${base ? 'mt-3 lg:mt-0 lg:justify-center lg:py-8' : 'justify-center py-8'}`}>
+          <Orb state={connecting ? 'connecting' : state.agentState} levels={levels} muted={state.muted} interrupted={state.cutIn} size={base ? 'bar' : 'full'} />
         </div>
 
         {state.needsAudioUnlock && (
@@ -172,18 +226,13 @@ export function CallPage() {
             {state.warning}
           </p>
         )}
-        {error && !error.fatal && (
-          <div className="mb-4">
-            <ErrorPanel code={error.code} detail={error.detail} compact />
-          </div>
-        )}
-        {error?.fatal && stage !== 'error' && (
+        {error && (
           <div className="mb-4">
             <ErrorPanel code={error.code} detail={error.detail} compact />
           </div>
         )}
 
-        <div className="flex items-center justify-center gap-3">
+        <div className={`flex items-center justify-center gap-3 ${base ? 'call-controls' : ''}`}>
           <button
             type="button"
             className="btn btn-ghost h-12 w-12 rounded-full p-0"
@@ -194,25 +243,46 @@ export function CallPage() {
           >
             {state.muted ? <MicOff size={18} aria-hidden="true" /> : <Mic size={18} aria-hidden="true" />}
           </button>
-          <button type="button" className="btn btn-danger h-12 px-6" onClick={hangup} disabled={stage === 'ending'}>
-            <PhoneOff size={18} aria-hidden="true" /> {stage === 'ending' ? 'Ending…' : 'End call'}
+          <button
+            type="button"
+            className={`btn btn-danger h-12 ${base ? 'px-4 lg:px-6' : 'px-6'}`}
+            aria-label={stage === 'ending' ? undefined : 'End call'}
+            onClick={hangup}
+            disabled={stage === 'ending'}
+          >
+            <PhoneOff size={18} aria-hidden="true" />{' '}
+            {stage === 'ending' ? (
+              'Ending…'
+            ) : base ? (
+              <span>
+                End<span className="hidden lg:inline"> call</span>
+              </span>
+            ) : (
+              'End call'
+            )}
           </button>
         </div>
+
+        {isSample && (
+          <div className="mt-6 hidden border-t border-line pt-4 text-sm lg:block">
+            <p className="text-ink-3">Try asking:</p>
+            <ul className="mt-1.5 space-y-1.5">
+              {SAMPLE_QUESTIONS.map((q) => (
+                <li key={q.ask}>“{q.ask}”</li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
 
-      <div className="flex min-h-0 flex-col gap-4">
-        <CueCard initial={params.get('s')} />
-        <section aria-label="Live transcript" className="card flex max-h-[60vh] min-h-[220px] flex-col p-4 lg:max-h-none lg:flex-1">
-          <h2 className="eyebrow mb-3">Transcript</h2>
-          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-            {state.turns.length === 0 && !state.partial && !state.streaming ? (
-              <p className="text-sm text-ink-3">{connecting ? 'Connecting the call…' : 'Sarah will greet you in a moment.'}</p>
-            ) : (
-              <Transcript turns={state.turns} partial={state.partial} streaming={state.streaming} live />
-            )}
-          </div>
-        </section>
-      </div>
+      {base ? (
+        transcript
+      ) : (
+        <div className="flex min-h-0 flex-col gap-4">
+          <CueCard initial={params.get('s')} />
+          {transcript}
+        </div>
+      )}
     </div>
   );
 }

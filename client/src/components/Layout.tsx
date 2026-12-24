@@ -67,6 +67,10 @@ export function Layout() {
             <Logo />
           </Link>
           <nav aria-label="Main" className="flex items-center gap-0.5">
+            <NavLink to="/setup" className={navClass}>
+              <span className="hidden sm:inline">Your documents</span>
+              <span className="sm:hidden">Yours</span>
+            </NavLink>
             <NavLink to="/how-it-works" className={navClass}>
               <span className="hidden sm:inline">How it works</span>
               <span className="sm:hidden">How</span>
@@ -75,7 +79,9 @@ export function Layout() {
               History
             </NavLink>
           </nav>
-          <ThemeSwitch />
+          <div className="hidden sm:block">
+            <ThemeSwitch />
+          </div>
         </div>
       </header>
       <ServerBanner />
@@ -84,10 +90,17 @@ export function Layout() {
       </main>
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-6 text-sm text-ink-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <p>A personal project by {SITE.author}. NovaTel is a fictional company; the demo runs on free tiers, so it can occasionally hit their limits.</p>
-          <a href={SITE.repoUrl} className="inline-flex items-center gap-1.5 font-medium text-ink-2 hover:text-ink" target="_blank" rel="noreferrer">
-            <GitHubIcon /> Source on GitHub
-          </a>
+          <p className="max-w-2xl">
+            A personal project by {SITE.author}. NovaTel and Larkspur Cycles are made-up companies. The demo runs on free tiers, so it can occasionally hit their limits.
+          </p>
+          <div className="flex items-center justify-between gap-4">
+            <div className="sm:hidden">
+              <ThemeSwitch />
+            </div>
+            <a href={SITE.repoUrl} className="inline-flex items-center gap-1.5 font-medium text-ink-2 hover:text-ink" target="_blank" rel="noreferrer">
+              <GitHubIcon /> Source on GitHub
+            </a>
+          </div>
         </div>
       </footer>
     </div>

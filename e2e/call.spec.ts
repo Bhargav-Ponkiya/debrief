@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
 
-test('landing page explains the product and gates the call button on server readiness', async ({ page }) => {
+test('landing page explains the product and offers both paths once the server is ready', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('grade itself');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Your documents');
+  await expect(page.getByRole('link', { name: 'Use your documents' })).toHaveAttribute('href', '/setup');
   await expect(page.getByRole('button', { name: 'Start a call' })).toBeEnabled({ timeout: 90_000 });
   await expect(page.getByText('Agent right now')).toBeVisible();
 });

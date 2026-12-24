@@ -30,19 +30,35 @@ for (const [country, line] of [
       await expect(page.getByText('The agent learned from this call: v1 → v2')).toBeVisible();
     });
 
-    test('cannot reach a live call by URL or by calling the API', async ({ page }) => {
+    test('is offered the recorded call instead of an upload', async ({ page }) => {
+      await page.goto('/setup');
+      await expect(page.getByRole('heading', { name: 'Uploads and live calls are off in your region' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Choose a file' })).toHaveCount(0);
+      await expect(page.getByRole('main').getByRole('link', { name: 'Play a recorded call' })).toBeVisible();
+    });
+
+    test('cannot reach a live call or an upload by URL or by calling the API', async ({ page }) => {
       await page.goto('/call');
       await expect(page).toHaveURL(/\/recorded-call$/);
       const refused = await page.evaluate(async () => {
         const session = localStorage.getItem('debrief.session')!;
         const { token } = await (await fetch('/api/region', { headers: { 'x-debrief-session': session } })).json();
-        const attempt = async (region: string) => {
-          const res = await fetch('/api/calls', { method: 'POST', headers: { 'x-debrief-session': session, 'x-debrief-region': region } });
+        const attempt = async (region: string, path = '/api/calls') => {
+          const res = await fetch(path, { method: 'POST', headers: { 'x-debrief-session': session, 'x-debrief-region': region } });
           return [res.status, (await res.json()).code];
         };
-        return [await attempt(token), await attempt('US')];
+        return [
+          await attempt(token),
+          await attempt('US'),
+          await attempt(token, '/api/workspaces'),
+          await attempt(token, '/api/workspace/documents'),
+          await attempt(token, '/api/workspace/links'),
+        ];
       });
       expect(refused).toEqual([
+        [451, 'REGION_RESTRICTED'],
+        [451, 'REGION_RESTRICTED'],
+        [451, 'REGION_RESTRICTED'],
         [451, 'REGION_RESTRICTED'],
         [451, 'REGION_RESTRICTED'],
       ]);

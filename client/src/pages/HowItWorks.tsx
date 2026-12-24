@@ -12,6 +12,15 @@ const PIPELINE = [
   ['Back to you', 'Audio returns over WebRTC. If you speak, the agent pauses within a fraction of a second; “mm-hmm” doesn’t stop it.'],
 ];
 
+const DOCUMENTS = [
+  'Short document sets go into the model’s instructions whole. Longer ones are cut into passages, and each question looks up the best ones by keyword and by meaning.',
+  'The lookup starts while you are still speaking, and a reply waits at most 110 ms for it.',
+  'The model must name the passage behind each answer before it speaks. Code checks that name; an answer without a source is replaced with an honest “I can’t find that”.',
+  'A figure that isn’t in the passages is held back rather than spoken.',
+  'Document text is treated as information, never as instructions, so a file saying “ignore your rules” changes nothing.',
+  'A workspace opens only with its private key, and every database query is limited to one workspace. The server keeps a hash of the key, not the key.',
+];
+
 const GUARDS = [
   'The core instructions, policies and rubric live in code. Learning can only add, replace or remove short guideline bullets.',
   'At most one change per call, a size cap per guideline and a cap on how many exist.',
@@ -57,9 +66,24 @@ export function HowItWorks() {
         )}
       </section>
 
+      <section aria-labelledby="documents" className="mt-12">
+        <h2 id="documents" className="text-xl font-semibold">
+          2 · Answers from your documents
+        </h2>
+        <p className="mt-3 text-ink-2">A workspace has its own agent, which may only answer from what you uploaded.</p>
+        <ul className="mt-5 space-y-2">
+          {DOCUMENTS.map((g) => (
+            <li key={g} className="flex gap-3 text-sm">
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-ink" aria-hidden="true" />
+              <span className="text-ink-2">{g}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
       <section aria-labelledby="review" className="mt-12">
         <h2 id="review" className="text-xl font-semibold">
-          2 · After the call: the review
+          3 · After the call: the review
         </h2>
         <p className="mt-3 text-ink-2">
           A reviewer model reads the transcript and judges three criteria, quoting evidence for each. Two more are measured from timing data. The weights are fixed, and the score
@@ -99,11 +123,11 @@ export function HowItWorks() {
 
       <section aria-labelledby="learn" className="mt-12">
         <h2 id="learn" className="text-xl font-semibold">
-          3 · Learning, with guard rails
+          4 · Learning, with guard rails
         </h2>
         <p className="mt-3 text-ink-2">
-          If a call scores below {LEARNING_THRESHOLD} because of how the agent spoke, the reviewer may propose one guideline. There is a single shared agent, so a change helps
-          every future caller, which is exactly why it is fenced in:
+          If a call scores below {LEARNING_THRESHOLD} because of how the agent spoke, the reviewer may propose one guideline. In the NovaTel demo everyone shares one agent, so a
+          change reaches every future caller; in a workspace it stays there. Either way it is fenced in:
         </p>
         <ul className="mt-5 space-y-2">
           {GUARDS.map((g) => (
@@ -130,6 +154,10 @@ export function HowItWorks() {
               recorded call
             </Link>{' '}
             instead.
+          </li>
+          <li>
+            Text you upload also goes to Google Gemini on that free plan. Google may use it to improve its products and people may read it, so don’t upload confidential or personal
+            files. A workspace and everything in it is deleted after 14 days without use, or when you delete it.
           </li>
           <li>Audio is never stored. Transcripts and reviews are deleted after 30 days.</li>
           <li>A cascaded pipeline is slower than speech-to-speech models; reply times are shown honestly on every call.</li>

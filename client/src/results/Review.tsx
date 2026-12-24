@@ -1,13 +1,13 @@
 import type { CallDetailDto } from '@debrief/shared';
-import { Transcript } from '../call/Transcript';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Criteria, Latency, Learning, ScoreRing } from './parts';
+import { Timeline } from './Timeline';
 
 /** The finished review of one call: score, what the agent learned, response times and transcript. */
-export function Review({ call, recorded = false }: { call: CallDetailDto; recorded?: boolean }) {
+export function Review({ call, recorded = false, credential = null }: { call: CallDetailDto; recorded?: boolean; credential?: string | null }) {
   const card = call.scorecard;
   return (
-    <div className="mt-8 grid gap-6 lg:grid-cols-[1.1fr_1fr]">
+    <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_1.15fr] lg:items-start [&>*]:min-w-0">
       <div className="space-y-6">
         {card ? (
           <section aria-labelledby="score" className="card p-5 sm:p-6">
@@ -38,7 +38,7 @@ export function Review({ call, recorded = false }: { call: CallDetailDto; record
           <h2 id="learning" className="eyebrow mb-3">
             What the agent learned
           </h2>
-          <Learning outcome={call.learning} recorded={recorded} />
+          <Learning outcome={call.learning} recorded={recorded} own={credential !== null} />
         </section>
         <section aria-labelledby="latency" className="card p-5 sm:p-6">
           <h2 id="latency" className="eyebrow mb-3">
@@ -47,11 +47,12 @@ export function Review({ call, recorded = false }: { call: CallDetailDto; record
           <Latency metrics={call.metrics} recorded={recorded} />
         </section>
       </div>
-      <section aria-labelledby="transcript" className="card p-5 sm:p-6">
-        <h2 id="transcript" className="eyebrow mb-4">
-          Transcript
+      <section aria-labelledby="transcript">
+        <h2 id="transcript" className="text-xl font-semibold tracking-tight">
+          The call, reply by reply
         </h2>
-        {call.turns.length ? <Transcript turns={call.turns} customer={recorded ? 'Caller' : 'You'} /> : <p className="text-sm text-ink-3">No conversation was captured.</p>}
+        <p className="mb-5 mt-1 text-sm text-ink-3">Open a reply for its review{credential ? ', source' : ''} and timing.</p>
+        {call.turns.length ? <Timeline call={call} recorded={recorded} credential={credential} /> : <p className="text-sm text-ink-3">No conversation was captured.</p>}
       </section>
     </div>
   );
