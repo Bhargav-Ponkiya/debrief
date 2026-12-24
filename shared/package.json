@@ -1,0 +1,12 @@
+{
+  "name": "@debrief/shared",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Types, constants and pure logic shared by the Debrief server and client.",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p ."
+  }
+}
