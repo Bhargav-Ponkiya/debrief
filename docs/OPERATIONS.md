@@ -38,6 +38,14 @@ The daily ping needs no setup, and also keeps Atlas awake because the API connec
 
 - To pause the demo, set `DEMO_ENABLED=false` on Render. Visitors then see a "demo paused" screen, with `DEMO_PAUSED_REASON` if you set it.
 - `CALLS_PER_DAY`, `CALLS_PER_IP_HOUR`, `CALLS_PER_IP_DAY`, `MAX_CONCURRENT_CALLS` and `CALL_MAX_SECONDS` control spend.
+- `WORKSPACES_PER_IP_DAY` and `MAX_WORKSPACES` limit how many workspaces exist.
+
+## Documents
+
+- **Search index.** The server creates one Atlas vector index, `passage_vectors`, at startup in production and on first need locally. A free cluster allows three search and vector indexes across all databases, so drop the one in `debrief-dev` when local work is done. Without the index, answers use keyword search.
+- **Measure answers** with `server/scripts/eval-docs.ts`; its header shows the command. Set `GEMINI_MODEL` to compare models.
+- **Measure speed:** make caller lines with `server/scripts/make-lines.ts`, then run `server/scripts/call-bot.ts`. Its `--document file.md` option calls a fresh workspace.
+- **Going back a release is safe.** The first start copies the demo's prompt versions to a new collection and leaves the old one alone.
 
 ## Roll back the agent's prompt
 

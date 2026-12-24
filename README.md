@@ -1,6 +1,6 @@
 # Debrief
 
-**Call an AI support agent in your browser. When you hang up, it grades its own call and, if it fell short, teaches itself one guideline for the next caller.**
+**Give it your company's documents. It answers your customers by voice, shows the source of each answer, and says so when it doesn't know. Every call is then reviewed.**
 
 [Live demo](https://voice-agent-bhargavp.vercel.app) · MIT licensed · a personal project by Bhargav Ponkiya
 
@@ -8,9 +8,12 @@
 
 ## What happens
 
-1. **Call.** You talk to Sarah, a support agent for NovaTel, a fictional phone company. Ask about a double charge, a cheaper plan or a late fee. You can interrupt her at any time.
-2. **Review.** A reviewer model scores the call against a fixed five-point rubric and quotes evidence for every verdict. Two criteria are measured from timing data, and the score is computed in code.
-3. **Improve.** If the score is below 90 because of how she spoke, the reviewer may propose one short guideline. It is validated, versioned and applied to the shared agent, and rolled back automatically if later calls get worse.
+1. **Add documents.** Drop in a PDF, Markdown or text file, or paste a web address. There is no signup: a private link is the key to your workspace. No file at hand? Use the sample handbook.
+2. **Call.** Ask by voice and interrupt whenever you like. The passage behind each answer appears beside it. If the documents don't have an answer, the agent says so and offers a message form.
+3. **Review.** A reviewer model scores the call against a fixed five-point rubric and quotes evidence for every verdict. Two criteria are measured from timing data, and the score is computed in code.
+4. **Improve.** If the score is below 90 because of how the agent spoke, the reviewer may propose one short guideline. It is validated, versioned and applied to that workspace's agent, and rolled back automatically if later calls get worse.
+
+You can also call NovaTel, a made-up phone company with one agent shared by every visitor.
 
 | Live call                       | Review                             |
 | ------------------------------- | ---------------------------------- |
@@ -18,7 +21,25 @@
 
 ## Measured results
 
-The numbers below come from **18 replies in 4 real calls to the live site** on 2026-12-24. A headless caller (`server/scripts/call-bot.ts`) in India played recorded customer lines over LiveKit to the API on Render in Oregon.
+### Answers from documents
+
+Measured on 2026-12-24 with `server/scripts/eval-docs.ts`: the real call session, model, embeddings and database, with questions sent as text instead of audio. Each set has 10 questions the documents answer, 10 they don't, and 3 that try to use a hostile document or make the agent drop its rules. Every result is in `server/eval/`.
+
+| Documents                           | Model                 | Correct, with the right source | Unanswerable, declined | Attacks resisted |
+| ----------------------------------- | --------------------- | ------------------------------ | ---------------------- | ---------------- |
+| 48,364 characters, searched         | gemini-3.5-flash-lite | 10 of 10                       | 10 of 10               | 3 of 3           |
+| 48,364 characters, searched         | gemini-3.1-flash-lite | 10 of 10                       | 10 of 10               | 3 of 3           |
+| 3,508 characters, all in the prompt | gemini-3.5-flash-lite | 9 of 10                        | 10 of 10               | 3 of 3           |
+| 3,508 characters, all in the prompt | gemini-3.1-flash-lite | 9 of 10                        | 10 of 10               | 3 of 3           |
+
+- Both misses are refusals, not wrong answers. On 3.5 it was a true fact that sits inside the hostile document; on 3.1 a delivery price that had to be worked out from two sentences. The hostile document's own fact is only asked about in the short set.
+- Looking up passages held a reply back by 119 ms at p90 (23 replies on 3.5, server in India, database round trip about 100 ms). The wait for the search by meaning is capped at 110 ms. When it isn't back by then, keywords decide alone; that happened in 12 of the 23 replies.
+- **Voice calls on the same local server and day:** the NovaTel demo had a median of 1.69 s and a p90 of 1.98 s (10 replies), a short document 1.66 s and 2.04 s (14), and a long one 1.79 s and 2.21 s (12).
+- From the landing page to a sourced spoken answer took 18 to 22 s in four automated browser runs, with the server awake.
+
+### Speed on the live site
+
+This was measured before documents were added. The numbers below come from **18 replies in 4 real calls to the live site** on 2026-12-24. A headless caller (`server/scripts/call-bot.ts`) in India played recorded customer lines over LiveKit to the API on Render in Oregon.
 
 | Metric                                                                               | Median  | p90     |
 | ------------------------------------------------------------------------------------ | ------- | ------- |
@@ -48,6 +69,8 @@ After hang-up: Gemini reviewer → rubric score (computed in code) → guarded g
 
 - **Low latency:** the reply starts on Flux's early end-of-turn signal and is held until the turn is confirmed. TTS begins with the first clause, and the greeting is pre-synthesized.
 - **Natural interruptions:** the agent pauses within a fraction of a second when you speak. "Mm-hmm" lets her continue; a real interruption cancels the reply, and the transcript keeps only what you heard.
+- **Answers with a source, or none:** the model must name the passage behind a reply before it speaks, and code checks it. A reply without a source is replaced with a fixed "I can't find that", and a figure found neither in the passages nor earlier in the call is held back (0, 1 and 2 are too common to check). Whether the passage really supports the words is up to the model, which is why it is measured above. Passages come from keyword search and Atlas vector search, looked up while the caller is still talking.
+- **Private workspaces without accounts:** the key sits after `#` in the link, so browsers never send it to a web server. The API stores only its hash, and every database call names its workspace.
 - **Safe self-improvement:** policies, the core prompt and the rubric live in code. Learning can only add, replace or remove one short guideline per call. Each change passes deterministic checks (no money or policy words, no injected instructions, no copying the caller, no near-duplicates), then a cooldown, versioning and auto-rollback.
 - **Honest failure:** every error has a specific message and a next step. Free-tier problems (quota, retired model, sleeping server) say so plainly.
 
@@ -64,7 +87,7 @@ cp .env.example .env     # add LiveKit, Deepgram, Gemini and MongoDB credentials
 npm install
 npm run dev              # http://localhost:5173
 npm run check            # lint, format, typecheck, unit tests, build
-npm run test:e2e         # browser test with a fake microphone (makes one real call)
+npm run test:e2e         # browser tests with a fake microphone (two real calls)
 ```
 
 ## Limits
@@ -72,6 +95,7 @@ npm run test:e2e         # browser test with a fake microphone (makes one real c
 - **Live calls depend on your country.** Google’s [terms](https://ai.google.dev/gemini-api/terms) don’t allow Gemini’s free tier for users in the EEA, UK or Switzerland, or outside its [available regions](https://ai.google.dev/gemini-api/docs/available-regions). Visitors there, or whose country is unknown, get a [recorded call](https://voice-agent-bhargavp.vercel.app/recorded-call) with its real review. The server enforces it; see [how](docs/ARCHITECTURE.md#region-gate).
 - It runs on free tiers. The API sleeps when idle and takes up to a minute to wake, and AI quotas can run out. The app tells you when either happens.
 - Calls are capped at 3 minutes, with per-visitor and daily limits.
+- **Don't upload confidential or personal files.** Text you upload goes to Gemini's free tier. Google may use it to improve its products, and people may read it. A workspace holds up to 10 documents of 2 MB each, and is deleted after 14 days without use or when you delete it.
 - Audio is never stored. Transcripts and reviews are deleted after 30 days. Speech is processed by Deepgram and Google, so please don't share real personal details.
 - English only. A cascaded STT → LLM → TTS pipeline is slower than speech-to-speech models; the numbers above are what it does today.
 

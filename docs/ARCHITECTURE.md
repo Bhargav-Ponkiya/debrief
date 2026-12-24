@@ -1,6 +1,6 @@
 # Architecture
 
-Debrief is a browser voice agent with a feedback loop. A visitor calls "Sarah", a support agent for the fictional telecom NovaTel. When the call ends, a reviewer model grades it against a fixed rubric, and the agent's shared prompt may gain one validated guideline.
+Debrief is a browser voice agent with a feedback loop. A visitor calls "Sarah", a support agent for the fictional telecom NovaTel. When the call ends, a reviewer model grades it against a fixed rubric, and the agent's shared prompt may gain one validated guideline. A visitor can also create a private workspace whose agent answers only from uploaded documents.
 
 ## Repository
 
@@ -8,9 +8,10 @@ Debrief is a browser voice agent with a feedback loop. A visitor calls "Sarah", 
 shared/   @debrief/shared  — types, socket events, error catalogue, rubric, demo scenarios (TS source)
 server/   @debrief/server  — Express + Socket.IO API; joins each call as a LiveKit participant
 client/   @debrief/client  — React 18 + Vite + Tailwind 4 single-page app
-e2e/      Playwright tests: region gate, and a full call with a fake microphone (e2e/fixtures/caller.wav)
+e2e/      Playwright tests: region gate, workspaces, and full calls with a fake microphone (e2e/fixtures)
 scripts/  screenshots.mts — captures the UI at 375/768/1440 px, light and dark
 server/scripts/call-bot.ts — headless caller used to measure latency and barge-in
+server/scripts/eval-docs.ts — measures answers from documents (questions in server/eval)
 ```
 
 ## A call, end to end
@@ -70,6 +71,20 @@ sequenceDiagram
 
 The core prompt (`server/src/agent/prompt.ts`) — role, policies, plans and boundaries — lives in code and is never edited by learning.
 
+## Workspaces and documents
+
+**Access.** A workspace is a random id plus an owner key, sent as `x-debrief-workspace: <id>.<key>`. The server stores only the key's SHA-256. The browser keeps the key in local storage, and the private link carries it after `#`, which is never sent to a server. A request without the header is about the read-only NovaTel demo; a wrong one gets 404, never the demo. A workspace expires after 14 days without use, and an hourly sweep deletes it with everything in it.
+
+**Isolation.** Every tenant method of the store takes the workspace id first and puts it in the query (`server/src/db/store.ts`). The few methods that look across workspaces return only counts or ids. `server/test/isolation.test.ts` runs the same checks against the in-memory store and a real MongoDB.
+
+**Intake.** The server decides the file type from the content. It accepts PDF, Markdown and text up to 2 MB, or a public web page. PDFs are read in a worker thread with a time limit, so a slow file can't hold up a call. Documents of one workspace are read in order, and at most three at once overall. Fetching a page (`documents/fetchUrl.ts`) allows only public addresses, checks them at connection time and again after each redirect, and caps size and time.
+
+**Reading.** Up to 32,000 characters go into the prompt whole. Beyond that, text is cut into passages, and each question is answered from the best ones: BM25 keyword search in memory, joined with `$vectorSearch` on `gemini-embedding-2` vectors (768 dimensions). The lookup starts on partial speech, and a reply waits at most 110 ms for the vector half. If embeddings are out of quota, keywords work alone.
+
+**Grounding** (`agent/grounding.ts`). A reply starts with a tag: the passages it uses, "none", or "chat" for small talk. Code removes the tag before speech, speaks a fixed line when there is no source, and holds back a figure found neither in the passages nor earlier in the call (0, 1 and 2 are exempt). It can't tell whether a cited passage truly supports the words, or whether small talk hides a claim; that rests on the model and is measured by the evaluation. Passages are marked as data, and tag-like text inside them is defused.
+
+**Voice orb.** `client/src/call/orbShader.ts` is one WebGL shader. It moves with the loudness measured from the microphone and the agent's audio track. Devices that can't keep up get a coarser picture, those without WebGL a CSS sphere, and reduced motion a still one.
+
 ## Abuse and cost limits
 
 All of these are environment-configurable:
@@ -81,6 +96,7 @@ All of these are environment-configurable:
 - LiveKit tokens can publish the microphone only
 - IPs are stored only as salted hashes
 - call records expire after 30 days (TTL index); audio is never stored
+- at most 5 new workspaces per IP per day and 150 in total; 10 documents and 400,000 characters each; 40 uploads per IP per hour
 
 ## Region gate
 
@@ -90,7 +106,7 @@ Gemini's free tier may not serve users in the EEA, UK or Switzerland, and no Gem
 
 1. `GET /api/region` on the web host (`client/api/region.ts`) reads `x-vercel-ip-country` and returns the country with a token signed by a private key (Ed25519) that only Vercel holds. The token names the browser session and lasts 10 minutes.
 2. The client sends the token to the API in `x-debrief-region`.
-3. The API checks the signature with the public key in `shared/src/region-keys.ts`, then the expiry and session, then applies the allowlist. `POST /api/calls` answers `451 REGION_RESTRICTED` before any limit is counted, any record is written or any provider is contacted. Plain country headers are ignored.
+3. The API checks the signature with the public key in `shared/src/region-keys.ts`, then the expiry and session, then applies the allowlist. Starting a call, creating a workspace and adding a document or link all answer `451 REGION_RESTRICTED` before any limit is counted, any record is written or any provider is contacted. Plain country headers are ignored.
 
 A missing token, a wrong key or a failing function all mean "unknown", so mistakes close the gate rather than open it. A visitor using a VPN is seen where the VPN exits; IP-based location can't do better.
 
@@ -117,5 +133,11 @@ Free-tier failures tell the visitor that this is a free-tier demo.
 | GET    | `/api/status`            | models, limits, active prompt version, whether this visitor may call   |
 | POST   | `/api/calls`             | needs `x-debrief-session` (uuid) and `x-debrief-region`; rate-limited |
 | GET    | `/api/calls`, `/api/calls/:id` | only the calls of the same browser session                      |
-| GET    | `/api/prompt/versions`   | public version history                                                |
+| POST   | `/api/workspaces`        | `{ name }`; returns the owner key once; needs `x-debrief-region`       |
+| GET, DELETE | `/api/workspace`    | the workspace named by `x-debrief-workspace`, with documents and messages |
+| POST   | `/api/workspace/documents` | raw file, name in `x-debrief-filename`; needs `x-debrief-region`  |
+| POST   | `/api/workspace/links`   | `{ url }`; needs `x-debrief-region`                                  |
+| DELETE | `/api/workspace/documents/:id` | deletes a document and its passages                            |
+| POST, DELETE | `/api/workspace/messages`, `/:id` | questions left for the team                           |
+| GET    | `/api/prompt/versions`   | version history of the demo, or of the workspace in the header        |
 | POST   | `/api/admin/rollback`    | Bearer `ADMIN_TOKEN`                                                  |
