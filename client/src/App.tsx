@@ -1,45 +1,56 @@
-import React from 'react';
-import { BrowserRouter, Routes, Route, Link } from 'react-router-dom';
-import CallPage from './pages/CallPage';
-import DashboardPage from './pages/DashboardPage';
-import { ErrorBoundary } from './components/shared/ErrorBoundary';
-import { PhoneCall, AlertTriangle } from 'lucide-react';
+import { lazy, Suspense, useEffect } from 'react';
+import { Link, Route, Routes, useLocation } from 'react-router';
+import { Layout } from './components/Layout';
+import { Home } from './pages/Home';
+import { ServerContext, useServerState } from './lib/useServer';
 
-function NotFoundPage() {
+// The call screen pulls in WebRTC code; load it only when needed.
+const CallPage = lazy(() => import('./pages/CallPage').then((m) => ({ default: m.CallPage })));
+const ResultPage = lazy(() => import('./pages/ResultPage').then((m) => ({ default: m.ResultPage })));
+const HistoryPage = lazy(() => import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage })));
+const HowItWorks = lazy(() => import('./pages/HowItWorks').then((m) => ({ default: m.HowItWorks })));
+
+function NotFound() {
   return (
-    <div className="min-h-screen flex items-center justify-center px-4">
-      <div className="glass rounded-3xl p-12 text-center max-w-md w-full fade-up">
-        <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center mx-auto mb-5">
-          <AlertTriangle className="w-7 h-7 text-amber-500" aria-hidden="true" />
-        </div>
-        <h1 className="text-2xl font-bold text-slate-800">Page not found</h1>
-        <p className="text-slate-500 mt-2 mb-7 text-sm leading-relaxed">
-          The page you're looking for doesn't exist or has been moved.
-        </p>
-        <Link
-          to="/"
-          className="btn-shine inline-flex items-center gap-2 bg-gradient-to-br from-brand-500 to-brand-600 hover:from-brand-600 hover:to-brand-700 text-white px-6 py-2.5 rounded-xl font-medium transition-all shadow-sm"
-        >
-          <PhoneCall className="w-4 h-4" aria-hidden="true" />
-          Back to home
-        </Link>
-      </div>
+    <div className="mx-auto max-w-lg px-4 py-24 text-center">
+      <p className="eyebrow">404</p>
+      <h1 className="mt-2 text-2xl font-semibold">This page doesn’t exist</h1>
+      <Link to="/" className="btn btn-primary mt-6">
+        Go home
+      </Link>
     </div>
   );
 }
 
-export default function App() {
-  return (
-    <BrowserRouter>
-      <ErrorBoundary>
-        <Routes>
-          <Route path="/" element={<ErrorBoundary><CallPage /></ErrorBoundary>} />
-          <Route path="/dashboard" element={<ErrorBoundary><DashboardPage /></ErrorBoundary>} />
-          <Route path="/dashboard/:callId" element={<ErrorBoundary><DashboardPage /></ErrorBoundary>} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
-      </ErrorBoundary>
-    </BrowserRouter>
-  );
+function ScrollToTop() {
+  const { pathname, hash } = useLocation();
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView();
+    else window.scrollTo(0, 0);
+  }, [pathname, hash]);
+  return null;
 }
 
+export function App() {
+  const server = useServerState();
+  useEffect(() => {
+    document.title = 'Debrief — the voice agent that reviews its own calls';
+  }, []);
+  return (
+    <ServerContext.Provider value={server}>
+      <ScrollToTop />
+      <Suspense fallback={<div className="min-h-dvh" />}>
+        <Routes>
+          <Route element={<Layout />}>
+            <Route index element={<Home />} />
+            <Route path="call" element={<CallPage />} />
+            <Route path="calls/:callId" element={<ResultPage />} />
+            <Route path="history" element={<HistoryPage />} />
+            <Route path="how-it-works" element={<HowItWorks />} />
+            <Route path="*" element={<NotFound />} />
+          </Route>
+        </Routes>
+      </Suspense>
+    </ServerContext.Provider>
+  );
+}

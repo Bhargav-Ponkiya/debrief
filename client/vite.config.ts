@@ -2,62 +2,33 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
+const backend = 'http://127.0.0.1:3001';
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
+    // In development the API and Socket.IO are proxied, so VITE_API_URL can stay empty.
     proxy: {
-      '/api': {
-        target: 'http://127.0.0.1:3001',
-        changeOrigin: true,
-        configure: (proxy) => {
-          proxy.on('error', (err) => {
-            // Silence ECONNREFUSED/ECONNRESET verbose logs, only print one-line warning
-            if (err.message.includes('ECONNREFUSED')) {
-              console.warn('[Vite Proxy] Backend API server is offline (ECONNREFUSED)');
-            } else {
-              console.warn('[Vite Proxy] API error:', err.message);
-            }
-          });
-        }
-      },
-      '/socket.io': {
-        target: 'http://127.0.0.1:3001',
-        ws: true,
-        configure: (proxy) => {
-          proxy.on('error', (err) => {
-            // Silence websocket proxy errors, only print one-line warning
-            if (err.message.includes('ECONNREFUSED')) {
-              console.warn('[Vite Proxy] Backend WebSocket server is offline (ECONNREFUSED)');
-            } else if (err.message.includes('ECONNRESET')) {
-              console.warn('[Vite Proxy] Backend WebSocket connection reset (ECONNRESET)');
-            } else {
-              console.warn('[Vite Proxy] WebSocket error:', err.message);
-            }
-          });
-        }
-      },
+      '/api': { target: backend, changeOrigin: true },
+      '/socket.io': { target: backend, ws: true },
     },
   },
   build: {
-    // Raise the warning threshold to 800KB (our split chunks will be well under)
-    chunkSizeWarningLimit: 800,
+    target: 'es2022',
+    sourcemap: false,
+    // livekit-client alone is ~610 kB minified. It is split into its own chunk and loaded only
+    // when a call starts, so the landing page stays small (~70 kB gzipped of JS).
+    chunkSizeWarningLimit: 650,
     rollupOptions: {
       output: {
-        manualChunks: {
-          // Core React runtime — rarely changes, excellent cache hit rate
-          'vendor-react': ['react', 'react-dom'],
-          // Routing
-          'vendor-router': ['react-router-dom'],
-          // Socket.IO client
-          'vendor-socket': ['socket.io-client'],
-          // Lucide icon set
-          'vendor-icons': ['lucide-react'],
-          // Recharts charting library
-          'vendor-charts': ['recharts'],
+        // livekit-client is large and only needed once a call starts.
+        manualChunks(id) {
+          if (id.includes('node_modules/livekit-client')) return 'livekit';
+          if (id.includes('node_modules/socket.io-client') || id.includes('node_modules/engine.io-client')) return 'socket';
+          return undefined;
         },
       },
     },
   },
 });
-
