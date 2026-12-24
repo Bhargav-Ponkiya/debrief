@@ -33,7 +33,14 @@ test('a new visitor uploads a document and gets a sourced voice answer within 3 
   const transcript = page.getByRole('list', { name: 'Transcript' });
   await expect(transcript).toContainText('Larkspur Cycles', { timeout: 45_000 });
   await expect(transcript.locator('mark').first()).toContainText('A full service costs $120', { timeout: 45_000 });
-  await expect(transcript).toContainText(/\$?120/);
+  // The agent's own words, not the passage quoted beside them.
+  const reply = transcript
+    .getByRole('listitem')
+    .filter({ has: page.locator('mark') })
+    .first()
+    .locator('p')
+    .first();
+  await expect(reply).toContainText('120');
   const seconds = Math.round((Date.now() - startedAt) / 1000);
   test.info().annotations.push({ type: 'landing page to sourced answer', description: `${seconds} s` });
   console.log(`landing page to sourced answer: ${seconds} s`);
@@ -42,8 +49,8 @@ test('a new visitor uploads a document and gets a sourced voice answer within 3 
   // The orb follows the sound that is really playing.
   const loudest = await page.getByTestId('orb').evaluate(async (orb) => {
     let max = 0;
-    for (let i = 0; i < 40; i++) {
-      max = Math.max(max, Number(getComputedStyle(orb).getPropertyValue('--level')));
+    for (let i = 0; i < 60; i++) {
+      if (orb.getAttribute('data-state') === 'speaking') max = Math.max(max, Number(getComputedStyle(orb).getPropertyValue('--level')));
       await new Promise((r) => setTimeout(r, 50));
     }
     return max;
@@ -60,7 +67,7 @@ test('a new visitor uploads a document and gets a sourced voice answer within 3 
 
   await page.getByRole('button', { name: 'End call' }).click();
   await expect(page).toHaveURL(/\/w\/[0-9a-f-]{36}\/calls\/[0-9a-f-]{36}$/, { timeout: 15_000 });
-  await expect(page.getByText('out of 100')).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByRole('region', { name: 'Score' }).getByText(/out of 100|points checked/)).toBeVisible({ timeout: 90_000 });
   const replies = page.getByRole('list', { name: 'Replies' });
   await expect(replies.locator('mark').first()).toContainText('A full service costs $120');
   await expect(replies.getByText('Not in the documents').first()).toBeVisible();
@@ -111,8 +118,10 @@ test('problems with a document are explained and can be cleared', async ({ page 
   await expect(page.getByText('No text could be read')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Call your agent' })).toBeDisabled();
   await page.getByRole('button', { name: 'Delete broken.pdf' }).click();
+  await page.getByRole('button', { name: 'Really delete broken.pdf' }).click();
   await expect(page.getByText('broken.pdf')).toHaveCount(0);
 
+  await expect(page.getByText('0 of 10')).toBeVisible();
   await page.getByLabel('Address of a public web page').fill('http://127.0.0.1:3001/api/health');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.getByText('Only public http and https pages can be read')).toBeVisible({ timeout: 30_000 });

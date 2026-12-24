@@ -417,6 +417,14 @@
 .example-step {
   animation: fade-in 420ms ease-out calc(var(--i) * 260ms) both;
 }
+.mini-orb {
+  flex-shrink: 0;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 999px;
+  background: radial-gradient(circle at 34% 28%, #f6ffd9, #c8f169 42%, #6fae3f 88%);
+  box-shadow: 0 0 22px -4px var(--accent);
+}
 .example-mark {
   animation-delay: 2000ms;
   animation-duration: 800ms;

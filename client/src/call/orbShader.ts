@@ -18,8 +18,10 @@ void main(){
   vec2 p=(gl_FragCoord.xy-.5*size)/(.5*min(size.x,size.y))*1.5;
   float d=length(p);
   vec2 dir=p/max(d,.001);
-  float edge=noise(vec3(dir*1.7,phase*.55));
-  float R=.93+level*.1+(edge-.5)*(.03+level*.3+think*.05)-cut*.13;
+  // Tilted and off-centre, so the noise grid doesn't show up as a square outline.
+  vec2 e=mat2(.82,.57,-.57,.82)*dir*1.15+vec2(3.37,1.71);
+  float edge=noise(vec3(e.x+.4*e.y,e.y,phase*.55+.35*e.x));
+  float R=.93+level*.1+(edge-.5)*(.03+level*.22+think*.05)-cut*.13;
   float px=3./min(size.x,size.y);
   float inside=smoothstep(R+px,R-px,d);
 

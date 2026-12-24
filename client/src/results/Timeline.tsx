@@ -106,6 +106,7 @@ function Entry({
               ))}
               {!moments.length && call.scorecard && <p className="text-sm text-ink-2">The reviewer had nothing to flag here.</p>}
               <Sources
+                index={turn.index}
                 grounding={turn.grounding}
                 sources={turn.sources}
                 reply={turn.text}
@@ -135,7 +136,15 @@ export function Timeline({ call, recorded = false, credential = null }: { call: 
   return (
     <ol className="timeline" aria-label="Replies">
       {replies.map((r, i) => (
-        <Entry key={r.turn.index} reply={r} order={i} call={call} recorded={recorded} credential={credential} startOpen={r === first} />
+        <Entry
+          key={r.turn.index}
+          reply={r}
+          order={i}
+          call={call}
+          recorded={recorded}
+          credential={credential}
+          startOpen={r === first || (credential !== null && r.turn.grounding === 'unknown')}
+        />
       ))}
       {after.length > 0 && (
         <li className="moment" style={{ '--i': replies.length } as React.CSSProperties}>

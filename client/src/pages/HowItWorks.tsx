@@ -16,7 +16,7 @@ const DOCUMENTS = [
   'Short document sets go into the model’s instructions whole. Longer ones are cut into passages, and each question looks up the best ones by keyword and by meaning.',
   'The lookup starts while you are still speaking, and a reply waits at most 110 ms for it.',
   'The model must name the passage behind each answer before it speaks. Code checks that name; an answer without a source is replaced with an honest “I can’t find that”.',
-  'A figure that isn’t in the passages is held back rather than spoken.',
+  'A price or other figure that is in neither the passages nor the conversation is held back rather than spoken.',
   'Document text is treated as information, never as instructions, so a file saying “ignore your rules” changes nothing.',
   'A workspace opens only with its private key, and every database query is limited to one workspace. The server keeps a hash of the key, not the key.',
 ];
@@ -38,10 +38,10 @@ export function HowItWorks() {
   return (
     <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:py-14">
       <p className="eyebrow">How it works</p>
-      <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">A voice pipeline with a feedback loop</h1>
+      <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">From your documents to a spoken answer</h1>
       <p className="mt-4 text-lg text-ink-2">
-        Debrief is a cascaded voice agent (speech-to-text, language model, text-to-speech) with a second loop around it: every call is reviewed, and the agent’s prompt can improve
-        from it, within strict limits.
+        You add documents and call the agent from your browser. It listens, finds the passage that answers the question, and says the answer while showing you that passage. If
+        nothing fits, it says so. After the call a second model reviews it, and the agent may pick up one small improvement. The rest of this page is the technical detail.
       </p>
 
       <section aria-labelledby="live" className="mt-12">

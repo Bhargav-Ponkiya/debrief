@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, ChevronRight, Copy, FileText, Globe, Loader2, Phone, Trash2 } from 'lucide-react';
+import { Check, ChevronRight, Copy, FileText, Globe, Loader2, Phone } from 'lucide-react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ERROR_INFO, WORKSPACE_LIMITS, type CallSummaryDto, type DocumentDto, type MessageDto, type WorkspaceDto } from '@debrief/shared';
 import { ErrorPanel } from '../components/ErrorPanel';
@@ -8,7 +8,9 @@ import { KIND_LABEL, SAMPLE, SAMPLE_QUESTIONS, fileProblem, formatLength } from 
 import { formatClock, timeAgo } from '../lib/site';
 import { useServer } from '../lib/useServer';
 import { forgetWorkspace, privateLink, useWorkspace } from '../lib/workspace';
+import { DeleteButton } from '../workspace/DeleteButton';
 import { DropZone } from '../workspace/DropZone';
+import { useLinkField } from '../workspace/useLinkField';
 import { PrivacyNote } from '../workspace/PrivacyNote';
 import { RegionStop } from '../workspace/RegionStop';
 import type { SetupProblem } from './SetupPage';
@@ -21,7 +23,6 @@ const READING: Record<WorkspaceDto['reading'], string> = {
 };
 
 function DocumentRow({ doc, onDelete }: { doc: DocumentDto; onDelete: () => Promise<void> }) {
-  const [removing, setRemoving] = useState(false);
   const Icon = doc.kind === 'web' ? Globe : FileText;
   const failed = doc.status === 'failed';
   const info = failed ? ERROR_INFO[doc.error?.code ?? 'INTERNAL'] : null;
@@ -36,13 +37,20 @@ function DocumentRow({ doc, onDelete }: { doc: DocumentDto; onDelete: () => Prom
             {doc.name}
           </p>
           <p className="text-sm text-ink-3">
-            {doc.status === 'processing'
-              ? doc.stage === 'indexing'
-                ? 'Making it searchable…'
-                : 'Reading…'
-              : failed
-                ? info!.title
-                : `${KIND_LABEL[doc.kind]}, ${formatLength(doc.chars)}`}
+            {doc.status === 'processing' ? (
+              doc.stage === 'indexing' ? (
+                'Making it searchable…'
+              ) : (
+                'Reading…'
+              )
+            ) : failed ? (
+              info!.title
+            ) : (
+              <>
+                <span className="font-medium text-pass sm:hidden">Ready. </span>
+                {KIND_LABEL[doc.kind]}, {formatLength(doc.chars)}
+              </>
+            )}
           </p>
         </div>
         {doc.status === 'processing' ? (
@@ -50,24 +58,13 @@ function DocumentRow({ doc, onDelete }: { doc: DocumentDto; onDelete: () => Prom
             <Loader2 size={12} className="animate-spin" aria-hidden="true" /> Working
           </span>
         ) : doc.status === 'ready' ? (
-          <span className="chip shrink-0 border-transparent bg-pass-bg text-pass">
+          <span className="chip hidden shrink-0 border-transparent bg-pass-bg text-pass sm:inline-flex">
             <Check size={12} aria-hidden="true" /> Ready
           </span>
         ) : (
-          <span className="chip shrink-0 border-transparent bg-fail-bg text-fail">Not added</span>
+          <span className="chip hidden shrink-0 border-transparent bg-fail-bg text-fail sm:inline-flex">Not added</span>
         )}
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label={`Delete ${doc.name}`}
-          disabled={removing}
-          onClick={() => {
-            setRemoving(true);
-            void onDelete().finally(() => setRemoving(false));
-          }}
-        >
-          {removing ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Trash2 size={16} aria-hidden="true" />}
-        </button>
+        <DeleteButton what={doc.name} onDelete={onDelete} />
       </div>
       {info && (
         <p role="alert" className="mt-2 pl-[3.25rem] text-sm text-ink-2">
@@ -92,7 +89,7 @@ function CopyLink({ id }: { id: string }) {
       <h2 id="private-link" className="font-semibold">
         Your private link
       </h2>
-      <p className="mt-1 text-sm text-ink-2">It’s the only way back in from another device. Anyone who has it can change or delete this workspace.</p>
+      <p className="mt-1 text-sm text-ink-2">It’s the only way back in from another device. Don’t send it to customers: anyone who has it can change or delete this workspace.</p>
       <button
         type="button"
         className="btn btn-ghost mt-3.5 w-full"
@@ -133,9 +130,7 @@ function Messages({ messages, onDelete }: { messages: MessageDto[]; onDelete: (i
                   {timeAgo(m.createdAt)}
                 </p>
               </div>
-              <button type="button" className="icon-btn" aria-label={`Delete the question “${m.question}”`} onClick={() => void onDelete(m.messageId)}>
-                <Trash2 size={16} aria-hidden="true" />
-              </button>
+              <DeleteButton what={`the question “${m.question}”`} onDelete={() => onDelete(m.messageId)} />
             </li>
           ))}
         </ul>
@@ -152,6 +147,7 @@ function Workspace({ id }: { id: string }) {
   const { workspace: ws, error, credential, refresh } = useWorkspace(id, online);
   const [calls, setCalls] = useState<CallSummaryDto[]>([]);
   const [problems, setProblems] = useState<SetupProblem[]>(() => (location.state as { problems?: SetupProblem[] } | null)?.problems ?? []);
+  const link = useLinkField();
   const [sending, setSending] = useState(0);
   const [failure, setFailure] = useState<ApiError | null>(null);
   const confirm = useRef<HTMLDialogElement>(null);
@@ -285,6 +281,7 @@ function Workspace({ id }: { id: string }) {
               <div className="mt-4 space-y-3">
                 <DropZone
                   compact
+                  link={link}
                   disabled={sending > 0 || phase !== 'ready'}
                   onFiles={(files) => void add(files.map((f) => ({ name: f.name, problem: fileProblem(f), send: () => api.addFile(credential, f) })))}
                   onLink={(url) => void add([{ name: url, send: () => api.addLink(credential, url) }])}

@@ -24,9 +24,12 @@ function Example() {
       <p className="example-step ml-auto w-fit max-w-[85%] rounded-2xl rounded-tr-sm bg-ink px-4 py-2.5 text-bg" style={{ '--i': 1 } as React.CSSProperties}>
         How much is a full service?
       </p>
-      <p className="example-step mt-4 w-fit max-w-[90%] rounded-2xl rounded-tl-sm bg-surface-2 px-4 py-2.5" style={{ '--i': 3 } as React.CSSProperties}>
-        A full service is $120. It includes everything in the basic service, plus wheel truing, new cables and a deep clean.
-      </p>
+      <div className="example-step mt-4 flex items-end gap-2.5" style={{ '--i': 3 } as React.CSSProperties}>
+        <span className="mini-orb" aria-hidden="true" />
+        <p className="min-w-0 rounded-2xl rounded-bl-sm bg-surface-2 px-4 py-2.5">
+          A full service is $120. It includes everything in the basic service, plus wheel truing, new cables and a deep clean.
+        </p>
+      </div>
       <div className="example-step mt-3 rounded-xl border border-line bg-bg p-3.5" style={{ '--i': 5 } as React.CSSProperties}>
         <p className="flex items-center gap-1.5 text-sm font-semibold">
           <FileText size={15} aria-hidden="true" /> larkspur-cycles-handbook.md
@@ -125,10 +128,10 @@ export function Home() {
           </div>
           <p className="mt-4 text-sm text-ink-3">
             {recordedOnly ? (
-              '1 minute 14 seconds, with sound. No microphone needed.'
+              '1 minute 14 seconds, with sound. It’s the NovaTel demo, an agent with built-in answers instead of documents.'
             ) : (
               <>
-                Free, no account. Calls need a microphone and last up to 3 minutes.{' '}
+                Free, no account. You call from this browser, not from a phone number, for up to 3 minutes.{' '}
                 <Link to="/recorded-call" className="font-medium text-ink-2 underline underline-offset-4 hover:text-ink">
                   Hear a recorded one
                 </Link>
@@ -160,7 +163,7 @@ export function Home() {
         <div className="grid gap-8 lg:grid-cols-[1.25fr_1fr] lg:items-center">
           <div>
             <h2 id="novatel-title" className="text-2xl font-semibold tracking-tight">
-              No documents? Call NovaTel
+              {recordedOnly ? 'The recorded call: NovaTel' : 'No documents? Call NovaTel'}
             </h2>
             <p className="mt-2 max-w-xl text-ink-2">
               Sarah handles support for NovaTel, a made-up phone company. She is one shared agent, so what she learns from your call changes the next caller’s.

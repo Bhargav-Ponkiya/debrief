@@ -43,7 +43,7 @@ function ThemeSwitch() {
           aria-label={label}
           title={label}
           onClick={() => setPref(value)}
-          className={`grid h-7 w-7 place-items-center rounded-full transition-colors ${pref === value ? 'bg-ink text-bg' : 'text-ink-3 hover:text-ink'}`}
+          className={`grid h-11 w-11 place-items-center rounded-full transition-colors sm:h-7 sm:w-7 ${pref === value ? 'bg-ink text-bg' : 'text-ink-3 hover:text-ink'}`}
         >
           <Icon size={14} aria-hidden="true" />
         </button>
@@ -69,13 +69,12 @@ export function Layout() {
           <nav aria-label="Main" className="flex items-center gap-0.5">
             <NavLink to="/setup" className={navClass}>
               <span className="hidden sm:inline">Your documents</span>
-              <span className="sm:hidden">Yours</span>
+              <span className="sm:hidden">Documents</span>
             </NavLink>
             <NavLink to="/how-it-works" className={navClass}>
-              <span className="hidden sm:inline">How it works</span>
-              <span className="sm:hidden">How</span>
+              How it works
             </NavLink>
-            <NavLink to="/history" className={navClass}>
+            <NavLink to="/history" className={(s) => `${navClass(s)} hidden sm:block`}>
               History
             </NavLink>
           </nav>
@@ -97,8 +96,12 @@ export function Layout() {
             <div className="sm:hidden">
               <ThemeSwitch />
             </div>
+            <Link to="/history" className="font-medium text-ink-2 hover:text-ink sm:hidden">
+              History
+            </Link>
             <a href={SITE.repoUrl} className="inline-flex items-center gap-1.5 font-medium text-ink-2 hover:text-ink" target="_blank" rel="noreferrer">
-              <GitHubIcon /> Source on GitHub
+              <GitHubIcon /> <span className="sm:hidden">GitHub</span>
+              <span className="hidden sm:inline">Source on GitHub</span>
             </a>
           </div>
         </div>

@@ -21,6 +21,7 @@ async function both(page: Page, name: string, width: number) {
     await page.waitForTimeout(150);
     await page.screenshot({ path: `${OUT}/${name}-${width}-${theme}.png`, fullPage: true });
   }
+  await page.evaluate(() => (document.documentElement.dataset.theme = 'light'));
 }
 
 const launch = (wav: string) =>
@@ -62,8 +63,11 @@ async function workspaceFlow(width: number) {
   await page.getByText('Sent to the team').waitFor();
   await page.waitForTimeout(8000);
   await page.getByRole('button', { name: 'End call' }).click();
-  await page.getByText('out of 100').waitFor({ timeout: 90_000 });
-  await page.waitForTimeout(1800);
+  await page
+    .getByRole('region', { name: 'Score' })
+    .getByText(/out of 100|points checked/)
+    .waitFor({ timeout: 90_000 });
+  await page.waitForTimeout(3500);
   await both(page, 'workspace-review', width);
   await page.getByRole('link', { name: 'Workspace', exact: true }).click();
   await page.getByRole('link', { name: /long$/ }).waitFor();
@@ -114,7 +118,11 @@ for (const width of WIDTHS) {
   await page.waitForTimeout(9000);
   await page.getByRole('button', { name: 'End call' }).click();
   await page.waitForURL(/\/calls\//);
-  await page.getByText('out of 100').waitFor({ timeout: 90_000 });
+  await page
+    .getByRole('region', { name: 'Score' })
+    .getByText(/out of 100|points checked/)
+    .waitFor({ timeout: 90_000 });
+  await page.waitForTimeout(2500);
   await both(page, 'result', width);
   await page.goto(`${BASE}/history`);
   await page.waitForTimeout(1500);

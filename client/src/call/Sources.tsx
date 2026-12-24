@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Check, CircleHelp, FileText, Loader2, Send } from 'lucide-react';
 import { ERROR_INFO, type Grounding, type SourceRef } from '@debrief/shared';
 import { ApiError, api } from '../lib/api';
@@ -39,16 +39,22 @@ function Passage({ source, reply }: { source: SourceRef; reply: string }) {
   );
 }
 
+/** What was typed or sent beside a reply, kept while moving from the call to its review. */
+const drafts = new Map<string, { text?: string; contact: string; sent: boolean }>();
+
 /** Sends a question the documents couldn't answer to the workspace's inbox. */
-function MessageForm({ question, callId, credential, startOpen }: { question: string; callId: string | null; credential: string; startOpen: boolean }) {
+function MessageForm({ draftKey, question, callId, credential, startOpen }: { draftKey: string; question: string; callId: string | null; credential: string; startOpen: boolean }) {
   const [open, setOpen] = useState(startOpen);
-  const [text, setText] = useState(question);
-  const [touched, setTouched] = useState(false);
-  const [contact, setContact] = useState('');
-  const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
+  const [draft] = useState(() => drafts.get(draftKey));
+  const [text, setText] = useState(draft?.text);
+  const [contact, setContact] = useState(draft?.contact ?? '');
+  const [state, setState] = useState<'idle' | 'sending' | 'sent'>(draft?.sent ? 'sent' : 'idle');
   const [error, setError] = useState<ApiError | null>(null);
   const id = useId();
-  const value = touched ? text : question;
+  const value = text ?? question;
+  useEffect(() => {
+    drafts.set(draftKey, { text, contact, sent: state === 'sent' });
+  }, [draftKey, text, contact, state]);
 
   if (state === 'sent')
     return (
@@ -82,18 +88,7 @@ function MessageForm({ question, callId, credential, startOpen }: { question: st
       <label htmlFor={`${id}-q`} className="block text-xs font-medium text-ink-2">
         Question for the team
       </label>
-      <textarea
-        id={`${id}-q`}
-        className="field min-h-16 py-2 text-sm"
-        rows={2}
-        maxLength={500}
-        required
-        value={value}
-        onChange={(e) => {
-          setTouched(true);
-          setText(e.target.value);
-        }}
-      />
+      <textarea id={`${id}-q`} className="field min-h-16 py-2 text-sm" rows={2} maxLength={500} required value={value} onChange={(e) => setText(e.target.value)} />
       <label htmlFor={`${id}-c`} className="block text-xs font-medium text-ink-2">
         Email or phone for the reply (optional)
       </label>
@@ -106,6 +101,7 @@ function MessageForm({ question, callId, credential, startOpen }: { question: st
       <button type="submit" className="btn btn-primary min-h-10 px-4 text-sm" disabled={state === 'sending' || value.trim().length < 3}>
         {state === 'sending' ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Send size={14} aria-hidden="true" />} Send
       </button>
+      {startOpen && <p className="text-xs text-ink-2">You can also send this after the call.</p>}
     </form>
   );
 }
@@ -113,6 +109,8 @@ function MessageForm({ question, callId, credential, startOpen }: { question: st
 export interface SourcesProps {
   grounding?: Grounding;
   sources?: SourceRef[];
+  /** Position of the reply in the call. */
+  index: number;
   /** The agent's words, used to point at the matching sentence. */
   reply: string;
   /** What the caller asked. */
@@ -124,14 +122,14 @@ export interface SourcesProps {
 }
 
 /** Where a reply came from, or what to do when the documents don't say. Small talk has no source. */
-export function Sources({ grounding, sources = [], reply, question, callId, credential, live = false }: SourcesProps) {
+export function Sources({ index, grounding, sources = [], reply, question, callId, credential, live = false }: SourcesProps) {
   if (grounding === 'unknown')
     return (
       <div className="source source-unknown fade-in">
         <p className="flex items-center gap-1.5 text-sm font-semibold">
           <CircleHelp size={15} className="shrink-0 text-warn" aria-hidden="true" /> Not in the documents
         </p>
-        {credential && <MessageForm question={question} callId={callId} credential={credential} startOpen={live} />}
+        {credential && <MessageForm draftKey={`${callId}:${index}`} question={question} callId={callId} credential={credential} startOpen={live} />}
       </div>
     );
   if (grounding !== 'sourced' || !sources.length) return null;

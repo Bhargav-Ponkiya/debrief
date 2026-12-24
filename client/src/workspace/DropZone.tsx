@@ -1,21 +1,30 @@
 import { useId, useRef, useState } from 'react';
 import { FileUp, Link2 } from 'lucide-react';
-import { ACCEPT, toUrl } from '../lib/documents';
+import { ACCEPT } from '../lib/documents';
+import type { useLinkField } from './useLinkField';
 
 /** Takes files by drop or picker, or the address of a public page. */
-export function DropZone({ onFiles, onLink, disabled, compact }: { onFiles: (files: File[]) => void; onLink: (url: string) => void; disabled?: boolean; compact?: boolean }) {
+export function DropZone({
+  link,
+  onFiles,
+  onLink,
+  disabled,
+  compact,
+}: {
+  link: ReturnType<typeof useLinkField>;
+  onFiles: (files: File[]) => void;
+  onLink: (url: string) => void;
+  disabled?: boolean;
+  compact?: boolean;
+}) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
-  const [url, setUrl] = useState('');
-  const [badUrl, setBadUrl] = useState(false);
+  const { url, bad: badUrl } = link;
   const id = useId();
 
   const addLink = () => {
-    const clean = toUrl(url);
-    setBadUrl(!clean);
-    if (!clean) return;
-    onLink(clean);
-    setUrl('');
+    const clean = link.take();
+    if (clean) onLink(clean);
   };
 
   return (
@@ -76,15 +85,12 @@ export function DropZone({ onFiles, onLink, disabled, compact }: { onFiles: (fil
               className="field pl-10"
               inputMode="url"
               autoComplete="off"
-              placeholder="or paste a web address"
+              placeholder="or a web address"
               value={url}
               disabled={disabled}
               aria-invalid={badUrl}
               aria-describedby={badUrl ? `${id}-error` : undefined}
-              onChange={(e) => {
-                setUrl(e.target.value);
-                setBadUrl(false);
-              }}
+              onChange={(e) => link.change(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key !== 'Enter') return;
                 e.preventDefault();

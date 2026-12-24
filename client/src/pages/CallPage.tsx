@@ -52,7 +52,7 @@ function CueCard({ initial }: { initial: string | null }) {
             type="button"
             aria-selected={s.id === active}
             onClick={() => setActive(s.id)}
-            className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${s.id === active ? 'bg-ink text-bg' : 'text-ink-2 hover:bg-surface-2'}`}
+            className={`min-h-11 rounded-full px-3 text-xs font-medium transition-colors sm:min-h-8 ${s.id === active ? 'bg-ink text-bg' : 'text-ink-2 hover:bg-surface-2'}`}
           >
             {s.title}
           </button>
@@ -174,7 +174,16 @@ export function CallPage() {
               base
                 ? (row, question) =>
                     row.grounding && row.grounding !== 'chat' ? (
-                      <Sources grounding={row.grounding} sources={row.sources} reply={row.text} question={question} callId={state.callId} credential={credential} live />
+                      <Sources
+                        index={row.index}
+                        grounding={row.grounding}
+                        sources={row.sources}
+                        reply={row.text}
+                        question={question}
+                        callId={state.callId}
+                        credential={credential}
+                        live
+                      />
                     ) : null
                 : undefined
             }

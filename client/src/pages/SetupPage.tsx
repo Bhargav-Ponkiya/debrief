@@ -8,6 +8,7 @@ import { SAMPLE, SAMPLE_QUESTIONS, fileProblem, formatSize, sampleFile } from '.
 import { useServer } from '../lib/useServer';
 import { saveWorkspace, savedWorkspaces } from '../lib/workspace';
 import { DropZone } from '../workspace/DropZone';
+import { useLinkField } from '../workspace/useLinkField';
 import { PrivacyNote } from '../workspace/PrivacyNote';
 import { RegionStop } from '../workspace/RegionStop';
 
@@ -29,6 +30,7 @@ export function SetupPage() {
   const [busy, setBusy] = useState<'own' | 'sample' | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [mine] = useState(savedWorkspaces);
+  const link = useLinkField();
   const nextId = useRef(0);
   const nameRef = useRef<HTMLInputElement>(null);
   const nameId = useId();
@@ -81,10 +83,15 @@ export function SetupPage() {
       nameRef.current?.focus();
       return;
     }
-    if (!sources.length) return setMissing('sources');
-    void create('own', name, () => Promise.resolve(sources));
+    const typed = link.take();
+    if (typed === false) return;
+    const all: Array<{ file: File } | { url: string }> = typed ? [...sources, { url: typed }] : sources;
+    if (!all.length) return setMissing('sources');
+    if (typed) add([{ url: typed }]);
+    void create('own', name, () => Promise.resolve(all));
   };
 
+  const trySample = () => void create('sample', SAMPLE.company, async () => [{ file: await sampleFile() }]);
   const awake = phase === 'ready' && region !== null;
   const wait = phase === 'paused' ? 'Demo paused' : phase === 'down' ? 'Server unavailable' : 'Waking server…';
 
@@ -108,128 +115,128 @@ export function SetupPage() {
           <RegionStop region={region} />
         </div>
       ) : (
-        <div className="mt-8 grid gap-6 lg:grid-cols-[1.4fr_1fr] lg:items-start [&>*]:min-w-0">
-          <form
-            className="card p-5 sm:p-7"
-            noValidate
-            onSubmit={(e) => {
-              e.preventDefault();
-              submit();
-            }}
-          >
-            <label htmlFor={nameId} className="font-semibold">
-              Company name
-            </label>
-            <p id={`${nameId}-hint`} className="mt-0.5 text-sm text-ink-3">
-              The agent says it when it answers.
-            </p>
-            <input
-              id={nameId}
-              ref={nameRef}
-              className="field mt-2.5"
-              value={name}
-              maxLength={WORKSPACE_LIMITS.maxNameChars}
-              autoComplete="organization"
-              aria-describedby={`${nameId}-hint`}
-              aria-invalid={missing === 'name'}
-              disabled={busy !== null}
-              onChange={(e) => {
-                setName(e.target.value);
-                if (missing === 'name') setMissing(null);
+        <>
+          <button type="button" className="btn btn-ghost mt-6 w-full lg:hidden" disabled={!awake || busy !== null} onClick={trySample}>
+            {busy === 'sample' ? 'Setting up…' : awake ? 'No file? Use a sample handbook' : wait}
+          </button>
+          <div className="mt-6 grid gap-6 lg:mt-8 lg:grid-cols-[1.4fr_1fr] lg:items-start [&>*]:min-w-0">
+            <form
+              className="card p-5 sm:p-7"
+              noValidate
+              onSubmit={(e) => {
+                e.preventDefault();
+                submit();
               }}
-            />
-            {missing === 'name' && (
-              <p role="alert" className="mt-1.5 text-sm text-fail">
-                Enter a name with at least two letters.
-              </p>
-            )}
-
-            <h2 className="mb-2.5 mt-6 font-semibold">Documents</h2>
-            <DropZone onFiles={addFiles} onLink={(url) => add([{ url }])} disabled={busy !== null || sources.length >= WORKSPACE_LIMITS.maxDocuments} />
-
-            {refused.map((r) => (
-              <p key={r.name} role="alert" className="mt-3 rounded-xl bg-fail-bg px-3.5 py-2.5 text-sm text-ink">
-                <strong className="font-semibold break-all">{r.name}</strong>: {ERROR_INFO[r.code].body} {ERROR_INFO[r.code].next}
-              </p>
-            ))}
-            {sources.length > 0 && (
-              <ul className="mt-3 space-y-2" aria-label="Documents to add">
-                {sources.map((s) => {
-                  const label = 'file' in s ? s.file.name : s.url;
-                  return (
-                    <li key={s.id} className="fade-in flex items-center gap-3 rounded-xl border border-line bg-bg px-3.5 py-2">
-                      {'file' in s ? (
-                        <FileText size={16} className="shrink-0 text-ink-3" aria-hidden="true" />
-                      ) : (
-                        <Globe size={16} className="shrink-0 text-ink-3" aria-hidden="true" />
-                      )}
-                      <span className="min-w-0 flex-1 truncate text-sm font-medium">{label}</span>
-                      {'file' in s && <span className="shrink-0 text-xs text-ink-3">{formatSize(s.file.size)}</span>}
-                      <button
-                        type="button"
-                        className="icon-btn -mr-2"
-                        aria-label={`Remove ${label}`}
-                        disabled={busy !== null}
-                        onClick={() => setSources((all) => all.filter((x) => x.id !== s.id))}
-                      >
-                        <X size={16} aria-hidden="true" />
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {missing === 'sources' && (
-              <p role="alert" className="mt-3 text-sm text-fail">
-                Add at least one document or web page.
-              </p>
-            )}
-
-            <div className="mt-5">
-              <PrivacyNote />
-            </div>
-            {error && busy === null && (
-              <div className="mt-4">
-                <ErrorPanel code={error.code} detail={error.detail} compact />
-              </div>
-            )}
-            <button type="submit" className="btn btn-primary mt-5 w-full sm:w-auto" disabled={!awake || busy !== null}>
-              {busy === 'own' || !awake ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : null}
-              {busy === 'own' ? 'Uploading…' : awake ? 'Create the agent' : wait}
-              {awake && busy !== 'own' && <ArrowRight size={16} aria-hidden="true" />}
-            </button>
-          </form>
-
-          <aside aria-labelledby="sample" className="card p-5 sm:p-7">
-            <h2 id="sample" className="font-semibold">
-              Nothing at hand?
-            </h2>
-            <p className="mt-1 text-sm text-ink-2">
-              Use the handbook of {SAMPLE.company}, a made-up bike shop.{' '}
-              <a href={SAMPLE.path} target="_blank" rel="noreferrer" className="font-medium text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
-                Read it first
-              </a>
-            </p>
-            <p className="mt-5 text-sm text-ink-3">Then ask, for example:</p>
-            <ul className="mt-2 space-y-3 border-l-2 border-accent pl-3.5">
-              {SAMPLE_QUESTIONS.map((q) => (
-                <li key={q.ask} className="text-sm">
-                  <span className="block text-ink">“{q.ask}”</span>
-                  <span className="block text-xs text-ink-3">{q.note}</span>
-                </li>
-              ))}
-            </ul>
-            <button
-              type="button"
-              className="btn btn-ghost mt-6 w-full"
-              disabled={!awake || busy !== null}
-              onClick={() => void create('sample', SAMPLE.company, async () => [{ file: await sampleFile() }])}
             >
-              {busy === 'sample' || !awake ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : null}
-              {busy === 'sample' ? 'Setting up…' : awake ? 'Try the sample handbook' : wait}
-            </button>
-          </aside>
-        </div>
+              <label htmlFor={nameId} className="font-semibold">
+                Company name
+              </label>
+              <p id={`${nameId}-hint`} className="mt-0.5 text-sm text-ink-3">
+                The agent says it when it answers.
+              </p>
+              <input
+                id={nameId}
+                ref={nameRef}
+                className="field mt-2.5"
+                value={name}
+                maxLength={WORKSPACE_LIMITS.maxNameChars}
+                autoComplete="organization"
+                aria-describedby={`${nameId}-hint`}
+                aria-invalid={missing === 'name'}
+                disabled={busy !== null}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  if (missing === 'name') setMissing(null);
+                }}
+              />
+              {missing === 'name' && (
+                <p role="alert" className="mt-1.5 text-sm text-fail">
+                  Enter a name with at least two letters.
+                </p>
+              )}
+
+              <h2 className="mb-2.5 mt-6 font-semibold">Documents</h2>
+              <DropZone link={link} onFiles={addFiles} onLink={(url) => add([{ url }])} disabled={busy !== null || sources.length >= WORKSPACE_LIMITS.maxDocuments} />
+
+              {refused.map((r) => (
+                <p key={r.name} role="alert" className="mt-3 rounded-xl bg-fail-bg px-3.5 py-2.5 text-sm text-ink">
+                  <strong className="font-semibold break-all">{r.name}</strong>: {ERROR_INFO[r.code].body} {ERROR_INFO[r.code].next}
+                </p>
+              ))}
+              {sources.length > 0 && (
+                <ul className="mt-3 space-y-2" aria-label="Documents to add">
+                  {sources.map((s) => {
+                    const label = 'file' in s ? s.file.name : s.url;
+                    return (
+                      <li key={s.id} className="fade-in flex items-center gap-3 rounded-xl border border-line bg-bg px-3.5 py-2">
+                        {'file' in s ? (
+                          <FileText size={16} className="shrink-0 text-ink-3" aria-hidden="true" />
+                        ) : (
+                          <Globe size={16} className="shrink-0 text-ink-3" aria-hidden="true" />
+                        )}
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium">{label}</span>
+                        {'file' in s && <span className="shrink-0 text-xs text-ink-3">{formatSize(s.file.size)}</span>}
+                        <button
+                          type="button"
+                          className="icon-btn -mr-2"
+                          aria-label={`Remove ${label}`}
+                          disabled={busy !== null}
+                          onClick={() => setSources((all) => all.filter((x) => x.id !== s.id))}
+                        >
+                          <X size={16} aria-hidden="true" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {missing === 'sources' && (
+                <p role="alert" className="mt-3 text-sm text-fail">
+                  Add at least one document or web page.
+                </p>
+              )}
+
+              <div className="mt-5">
+                <PrivacyNote />
+              </div>
+              {error && busy === null && (
+                <div className="mt-4">
+                  <ErrorPanel code={error.code} detail={error.detail} compact />
+                </div>
+              )}
+              <button type="submit" className="btn btn-primary mt-5 w-full sm:w-auto" disabled={!awake || busy !== null}>
+                {busy === 'own' || !awake ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : null}
+                {busy === 'own' ? 'Uploading…' : awake ? 'Create the agent' : wait}
+                {awake && busy !== 'own' && <ArrowRight size={16} aria-hidden="true" />}
+              </button>
+            </form>
+
+            <aside aria-labelledby="sample" className="card p-5 sm:p-7">
+              <h2 id="sample" className="font-semibold">
+                Nothing at hand?
+              </h2>
+              <p className="mt-1 text-sm text-ink-2">
+                Use the handbook of {SAMPLE.company}, a made-up bike shop.{' '}
+                <a href={SAMPLE.path} target="_blank" rel="noreferrer" className="font-medium text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
+                  Read it first
+                </a>
+              </p>
+              <p className="mt-5 text-sm text-ink-3">Then ask, for example:</p>
+              <ul className="mt-2 space-y-3 border-l-2 border-accent pl-3.5">
+                {SAMPLE_QUESTIONS.map((q) => (
+                  <li key={q.ask} className="text-sm">
+                    <span className="block text-ink">“{q.ask}”</span>
+                    <span className="block text-xs text-ink-3">{q.note}</span>
+                  </li>
+                ))}
+              </ul>
+              <button type="button" className="btn btn-ghost mt-6 w-full" disabled={!awake || busy !== null} onClick={trySample}>
+                {busy === 'sample' || !awake ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : null}
+                {busy === 'sample' ? 'Setting up…' : awake ? 'Try the sample handbook' : wait}
+              </button>
+            </aside>
+          </div>
+        </>
       )}
     </div>
   );

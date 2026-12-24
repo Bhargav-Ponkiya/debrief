@@ -17,10 +17,16 @@ function Mark({ pass, na }: { pass: boolean; na: boolean }) {
   );
 }
 import { Link } from 'react-router';
-import { LEARNING_THRESHOLD, RUBRIC, median, percentile, type LearningOutcome, type Scorecard, type TurnMetrics } from '@debrief/shared';
+import { LEARNING_THRESHOLD, RUBRIC, median, type LearningOutcome, type Scorecard, type TurnMetrics } from '@debrief/shared';
 import { formatMs } from '../lib/site';
 
-export function ScoreRing({ score }: { score: number }) {
+/** A call that never got to an outcome gets no verdict colour, only the points that could be checked. */
+export function ScoreRing({ card }: { card: Scorecard }) {
+  const cut = card.criteria.some((k) => k.id === 'clear_resolution' && k.applicable === false);
+  const checked = card.criteria.filter((k) => k.applicable !== false);
+  const points = (list: typeof checked) => list.reduce((n, k) => n + RUBRIC.find((r) => r.id === k.id)!.weight, 0);
+  const possible = points(checked);
+  const score = card.score;
   const r = 52;
   const c = 2 * Math.PI * r;
   const good = score >= LEARNING_THRESHOLD;
@@ -33,7 +39,7 @@ export function ScoreRing({ score }: { score: number }) {
           cy="60"
           r={r}
           fill="none"
-          stroke={good ? 'var(--pass)' : score >= 60 ? 'var(--warn)' : 'var(--fail)'}
+          stroke={cut ? 'var(--line-strong)' : good ? 'var(--pass)' : score >= 60 ? 'var(--warn)' : 'var(--fail)'}
           strokeWidth="10"
           strokeLinecap="round"
           strokeDasharray={`${(score / 100) * c} ${c}`}
@@ -41,8 +47,8 @@ export function ScoreRing({ score }: { score: number }) {
       </svg>
       <div className="absolute inset-0 grid place-items-center text-center">
         <div>
-          <div className="text-4xl font-semibold tracking-tight tabular">{score}</div>
-          <div className="text-xs text-ink-3">out of 100</div>
+          <div className="text-4xl font-semibold tracking-tight tabular">{cut ? points(checked.filter((k) => k.pass)) : score}</div>
+          <div className="text-xs text-ink-3">{cut ? `of ${possible} points checked` : 'out of 100'}</div>
         </div>
       </div>
     </div>
@@ -136,16 +142,16 @@ export function Latency({ metrics, recorded = false }: { metrics: TurnMetrics[];
   const totals = metrics.map((m) => m.totalMs);
   const max = Math.max(...totals, 1);
   const parts = [
-    { key: 'endOfTurnMs', label: 'Turn detection', cls: 'bg-ink-3' },
-    { key: 'llmMs', label: 'Language model', cls: 'bg-ink' },
-    { key: 'ttsMs', label: 'Voice', cls: 'bg-accent' },
+    { key: 'endOfTurnMs', label: 'Noticing the end of your turn', cls: 'bg-ink-3' },
+    { key: 'llmMs', label: 'Writing the answer', cls: 'bg-ink' },
+    { key: 'ttsMs', label: 'Starting to speak', cls: 'bg-accent' },
   ] as const;
   return (
     <div>
       <dl className="grid grid-cols-3 gap-3">
         {[
           ['Median', median(totals)],
-          ['p90', percentile(totals, 90)],
+          ['Slowest', Math.max(...totals)],
           ['Replies', null],
         ].map(([label, v]) => (
           <div key={label as string} className="rounded-xl bg-surface-2 px-3 py-2">

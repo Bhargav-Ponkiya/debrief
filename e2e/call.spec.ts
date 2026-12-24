@@ -39,7 +39,7 @@ test('a full voice call: greeting, conversation, hang up, review', async ({ page
 
   await page.getByRole('button', { name: 'End call' }).click();
   await expect(page).toHaveURL(/\/calls\/[0-9a-f-]{36}$/, { timeout: 15_000 });
-  await expect(page.getByText('out of 100')).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByRole('region', { name: 'Score' }).getByText(/out of 100|points checked/)).toBeVisible({ timeout: 90_000 });
   await expect(page.getByText('What the agent learned')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Per-reply latency' })).toBeVisible();
 
