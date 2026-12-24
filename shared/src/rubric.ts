@@ -33,7 +33,7 @@ export const RUBRIC: readonly Criterion[] = [
   {
     id: 'accurate_policy',
     label: 'Accurate policy',
-    description: 'Every policy, amount and timeline the agent states matches NovaTel policy; nothing invented.',
+    description: 'Every policy, amount and timeline the agent states matches the company’s policy or documents; nothing invented.',
     weight: 25,
     source: 'judged',
   },

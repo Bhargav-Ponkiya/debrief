@@ -1,5 +1,5 @@
 /**
- * Global self-learning: one shared prompt that every visitor's call can improve, with
+ * Self-learning, one prompt history per workspace: a reviewed call can improve that workspace's agent, with
  * guard rails — bounded guidelines, deterministic validation, a cooldown, an append-only
  * version history, manual rollback, and automatic rollback of changes that make things worse.
  */
@@ -17,7 +17,7 @@ export interface LearningSettings {
 }
 
 export class LearningService {
-  private cached: StoredVersion | null = null;
+  private cached = new Map<string, StoredVersion>();
   private lock: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -33,9 +33,9 @@ export class LearningService {
     return run;
   }
 
-  async seedIfEmpty(): Promise<void> {
-    if (await this.store.latestVersion()) return;
-    await this.store.insertVersion({
+  async seedIfEmpty(workspaceId: string): Promise<void> {
+    if (await this.store.latestVersion(workspaceId)) return;
+    await this.store.insertVersion(workspaceId, {
       version: 1,
       parentVersion: null,
       kind: 'seed',
@@ -45,34 +45,40 @@ export class LearningService {
       triggeredByCallId: null,
       scoreBefore: null,
     });
-    this.log.info('seeded prompt version 1');
+    this.log.info('seeded prompt version 1', { workspaceId });
   }
 
-  async current(): Promise<StoredVersion> {
-    if (this.cached) return this.cached;
-    const latest = await this.store.latestVersion();
+  async current(workspaceId: string): Promise<StoredVersion> {
+    const cached = this.cached.get(workspaceId);
+    if (cached) return cached;
+    const latest = await this.store.latestVersion(workspaceId);
     if (!latest) {
-      await this.seedIfEmpty();
-      return this.current();
+      await this.seedIfEmpty(workspaceId);
+      return this.current(workspaceId);
     }
-    this.cached = latest;
+    this.cached.set(workspaceId, latest);
     return latest;
   }
 
-  private async insertNext(build: (latest: StoredVersion) => Omit<StoredVersion, 'createdAt' | 'version' | 'parentVersion'>): Promise<StoredVersion> {
+  /** Drops what is remembered about a deleted workspace. */
+  forget(workspaceId: string): void {
+    this.cached.delete(workspaceId);
+  }
+
+  private async insertNext(workspaceId: string, build: (latest: StoredVersion) => Omit<StoredVersion, 'createdAt' | 'version' | 'parentVersion'>): Promise<StoredVersion> {
     for (let attempt = 0; attempt < 3; attempt++) {
-      const latest = (await this.store.latestVersion())!;
+      const latest = (await this.store.latestVersion(workspaceId))!;
       const next = { ...build(latest), version: latest.version + 1, parentVersion: latest.version };
-      if (await this.store.insertVersion(next)) {
-        this.cached = null;
+      if (await this.store.insertVersion(workspaceId, next)) {
+        this.cached.delete(workspaceId);
         return { ...next, createdAt: new Date() };
       }
     }
     throw new Error('could not write a new prompt version');
   }
 
-  /** Decides whether a reviewed call should change the shared prompt, and applies it if so. */
-  consider(args: { callId: string; promptVersion: number; scorecard: Scorecard; proposal: Proposal; turns: TranscriptTurn[] }): Promise<LearningOutcome> {
+  /** Decides whether a reviewed call should change its workspace's prompt, and applies it if so. */
+  consider(args: { workspaceId: string; callId: string; promptVersion: number; scorecard: Scorecard; proposal: Proposal; turns: TranscriptTurn[] }): Promise<LearningOutcome> {
     return this.exclusive(async () => {
       const { scorecard, proposal } = args;
       if (!this.settings.enabled) return skip('Learning is switched off for this deployment.');
@@ -84,11 +90,11 @@ export class LearningService {
       }
       if (args.turns.filter((t) => t.speaker === 'customer').length < 2) return skip('The call was too short to learn from safely.');
 
-      const latest = await this.current();
+      const latest = await this.current(args.workspaceId);
       if (latest.version !== args.promptVersion) {
         return skip(`The prompt already moved to version ${latest.version} during this call; this review was not applied on top of it.`);
       }
-      const last = await this.store.lastChangeAt();
+      const last = await this.store.lastChangeAt(args.workspaceId);
       const cooldownMs = this.settings.cooldownMinutes * 60_000;
       if (last && Date.now() - last.getTime() < cooldownMs) {
         const mins = Math.ceil((cooldownMs - (Date.now() - last.getTime())) / 60_000);
@@ -103,7 +109,7 @@ export class LearningService {
       });
       if (!result.ok) return skip(result.reason);
 
-      const saved = await this.insertNext(() => ({
+      const saved = await this.insertNext(args.workspaceId, () => ({
         kind: 'learned',
         summary: result.change.summary,
         guidelines: result.next,
@@ -120,37 +126,37 @@ export class LearningService {
    * After each scored call: if the newest learned version has at least three scored calls and
    * averages ten or more points below its parent, restore the parent's guidelines.
    */
-  checkAutoRollback(): Promise<LearningOutcome | null> {
+  checkAutoRollback(workspaceId: string): Promise<LearningOutcome | null> {
     return this.exclusive(async () => {
-      const latest = await this.current();
+      const latest = await this.current(workspaceId);
       if (latest.kind !== 'learned' || latest.parentVersion === null) return null;
-      const stats = await this.store.versionStats([latest.version, latest.parentVersion]);
+      const stats = await this.store.versionStats(workspaceId, [latest.version, latest.parentVersion]);
       const cand = stats.get(latest.version)!;
       const parent = stats.get(latest.parentVersion)!;
       if (cand.meanScore === null) return null;
       const check = { candidateMean: cand.meanScore, candidateCalls: cand.callCount, parentMean: parent.meanScore, parentCalls: parent.callCount };
       if (!shouldRollback(check)) return null;
-      const parentDoc = await this.store.getVersion(latest.parentVersion);
+      const parentDoc = await this.store.getVersion(workspaceId, latest.parentVersion);
       if (!parentDoc) return null;
       const reason = `Version ${latest.version} averaged ${cand.meanScore} over ${cand.callCount} calls vs ${parent.meanScore} for version ${parentDoc.version}.`;
-      const saved = await this.restore(parentDoc, `Automatic rollback. ${reason}`);
+      const saved = await this.restore(workspaceId, parentDoc, `Automatic rollback. ${reason}`);
       this.log.warn('prompt auto-rolled back', { from: latest.version, to: saved.version });
       return { kind: 'rolled_back', fromVersion: latest.version, toVersion: saved.version, reason };
     });
   }
 
   /** Owner action: make a copy of an older version the active one. History is never rewritten. */
-  manualRollback(toVersion: number): Promise<StoredVersion> {
+  manualRollback(workspaceId: string, toVersion: number): Promise<StoredVersion> {
     return this.exclusive(async () => {
-      const target = await this.store.getVersion(toVersion);
+      const target = await this.store.getVersion(workspaceId, toVersion);
       if (!target) throw new Error(`version ${toVersion} not found`);
-      return this.restore(target, `Rolled back to the guidelines of version ${toVersion} by the owner.`);
+      return this.restore(workspaceId, target, `Rolled back to the guidelines of version ${toVersion} by the owner.`);
     });
   }
 
-  private restore(target: StoredVersion, summary: string): Promise<StoredVersion> {
+  private restore(workspaceId: string, target: StoredVersion, summary: string): Promise<StoredVersion> {
     const guidelines: Guideline[] = target.guidelines.map((g) => ({ ...g }));
-    return this.insertNext(() => ({ kind: 'rollback', summary, guidelines, change: null, triggeredByCallId: null, scoreBefore: null }));
+    return this.insertNext(workspaceId, () => ({ kind: 'rollback', summary, guidelines, change: null, triggeredByCallId: null, scoreBefore: null }));
   }
 }
 

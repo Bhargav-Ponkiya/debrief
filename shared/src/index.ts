@@ -4,6 +4,7 @@ export * from './scenarios';
 export * from './types';
 export * from './events';
 export * from './region';
+export * from './workspace';
 
 export const SESSION_HEADER = 'x-debrief-session';
 

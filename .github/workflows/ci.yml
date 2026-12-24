@@ -8,6 +8,10 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:8
+        ports: ['27017:27017']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,4 +23,7 @@ jobs:
       - run: npm run format:check
       - run: npm run typecheck
       - run: npm test
+        env:
+          # Runs the workspace isolation suite against a real MongoDB too.
+          TEST_MONGODB_URI: mongodb://localhost:27017
       - run: npm run build

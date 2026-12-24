@@ -2,11 +2,25 @@ import { timingSafeEqual } from 'node:crypto';
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
-import { REGION_HEADER, SESSION_HEADER, isUuid, type HealthResponse, type StatusResponse } from '@debrief/shared';
+import { randomUUID } from 'node:crypto';
+import {
+  DEMO_WORKSPACE_ID,
+  FILENAME_HEADER,
+  REGION_HEADER,
+  SESSION_HEADER,
+  WORKSPACE_HEADER,
+  WORKSPACE_LIMITS,
+  isUuid,
+  type HealthResponse,
+  type StatusResponse,
+} from '@debrief/shared';
 import type { Config } from '../config/env';
-import type { Store } from '../db/store';
+import type { Store, StoredCall, StoredWorkspace } from '../db/store';
 import type { LearningService } from '../learning/service';
-import type { CallManager, ProviderFactory } from '../calls/manager';
+import { hashIp, type CallManager, type ProviderFactory } from '../calls/manager';
+import { toMessageDto, type WorkspaceService } from '../workspaces/service';
+import type { DocumentService } from '../documents/service';
+import { cleanText } from '../documents/extract';
 import { AppError, classifyError } from '../lib/errors';
 import type { Logger } from '../lib/logger';
 import { regionOf } from './region';
@@ -17,6 +31,8 @@ export interface AppDeps {
   store: Store;
   learning: LearningService;
   calls: CallManager;
+  workspaces: WorkspaceService;
+  documents: DocumentService;
   providers: Pick<ProviderFactory, 'llm' | 'tokens'>;
   log: Logger;
   /** Database connected and prompt seeded. */
@@ -58,8 +74,8 @@ export function createApp(d: AppDeps): express.Express {
   app.use(
     cors({
       origin: (origin, cb) => cb(null, !origin || d.config.clientOrigins.includes(origin)),
-      allowedHeaders: ['Content-Type', 'Authorization', SESSION_HEADER, REGION_HEADER],
-      methods: ['GET', 'POST'],
+      allowedHeaders: ['Content-Type', 'Authorization', SESSION_HEADER, REGION_HEADER, WORKSPACE_HEADER, FILENAME_HEADER],
+      methods: ['GET', 'POST', 'DELETE'],
       maxAge: 600,
     }),
   );
@@ -122,7 +138,7 @@ export function createApp(d: AppDeps): express.Express {
   app.get(
     '/api/status',
     asyncRoute(async (req, res) => {
-      const version = d.isReady() ? (await d.learning.current()).version : 0;
+      const version = d.isReady() ? (await d.learning.current(DEMO_WORKSPACE_ID)).version : 0;
       const body: StatusResponse = {
         demoEnabled: d.config.demo.enabled,
         pausedReason: d.config.demo.enabled ? null : d.config.demo.pausedReason,
@@ -141,12 +157,145 @@ export function createApp(d: AppDeps): express.Express {
   const requireReady = (_req: Request, _res: Response, next: NextFunction) =>
     d.isReady() ? next() : next(new AppError('SERVER_UNREACHABLE', 'database still connecting', 503, 10));
 
+  /** The workspace a request is about: none means the demo; a wrong credential is an error, never the demo. */
+  const workspaceOf = async (req: Request): Promise<StoredWorkspace | null> => {
+    const credential = req.header(WORKSPACE_HEADER);
+    return credential === undefined ? null : d.workspaces.open(credential);
+  };
+  const ownWorkspace = (req: Request) => d.workspaces.open(req.header(WORKSPACE_HEADER));
+  const idOf = (ws: StoredWorkspace | null) => ws?.workspaceId ?? DEMO_WORKSPACE_ID;
+
+  /** Anything that sends a visitor's text to Gemini, now or later, is limited to the same countries as calls. */
+  const requireRegion = (req: Request, _res: Response, next: NextFunction) => {
+    const region = regionOf(req, d.config);
+    if (!region.live) return next(new AppError('REGION_RESTRICTED', `${region.reason} (${region.country ?? 'no country'})`, 451));
+    if (!d.config.demo.enabled) return next(new AppError('DEMO_PAUSED', d.config.demo.pausedReason ?? undefined, 503));
+    next();
+  };
+  const uploadLimit = rateLimit({
+    windowMs: 3600_000,
+    limit: 40,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (_req, res) => res.status(429).json({ code: 'RATE_LIMITED', detail: 'uploads', retryAfterSec: 3600 }),
+  });
+
+  app.post(
+    '/api/workspaces',
+    requireReady,
+    requireRegion,
+    asyncRoute(async (req, res) => {
+      const out = await d.workspaces.create((req.body as { name?: unknown })?.name, hashIp(req.ip ?? 'unknown', d.config.secrets.ipHashSalt));
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(201).json(out);
+    }),
+  );
+
+  app.get(
+    '/api/workspace',
+    requireReady,
+    asyncRoute(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(await d.workspaces.describe(await ownWorkspace(req)));
+    }),
+  );
+
+  // Deleting stays possible everywhere, including where uploads aren't.
+  app.delete(
+    '/api/workspace',
+    requireReady,
+    asyncRoute(async (req, res) => {
+      await d.workspaces.remove((await ownWorkspace(req)).workspaceId);
+      res.json({ ok: true });
+    }),
+  );
+
+  app.post(
+    '/api/workspace/documents',
+    requireReady,
+    requireRegion,
+    uploadLimit,
+    // The credential is checked before the body is read, so strangers can't make the server buffer files.
+    asyncRoute(async (req, res) => {
+      const ws = await ownWorkspace(req);
+      await new Promise<void>((resolve, reject) =>
+        express.raw({ type: () => true, limit: WORKSPACE_LIMITS.maxFileBytes })(req, res, (err?: unknown) => (err ? reject(err as Error) : resolve())),
+      );
+      let name = '';
+      try {
+        name = decodeURIComponent(req.header(FILENAME_HEADER) ?? '');
+      } catch {
+        /* reported below */
+      }
+      if (!name || !Buffer.isBuffer(req.body)) throw new AppError('INVALID_REQUEST', 'a file and its name are required', 400);
+      res.status(202).json(await d.documents.addFile(ws.workspaceId, name, req.body));
+    }),
+  );
+
+  app.post(
+    '/api/workspace/links',
+    requireReady,
+    requireRegion,
+    uploadLimit,
+    asyncRoute(async (req, res) => {
+      const ws = await ownWorkspace(req);
+      const url = (req.body as { url?: unknown })?.url;
+      if (typeof url !== 'string' || !url.trim() || url.length > 2000) throw new AppError('INVALID_REQUEST', 'a web address is required', 400);
+      res.status(202).json(await d.documents.addUrl(ws.workspaceId, url));
+    }),
+  );
+
+  app.delete(
+    '/api/workspace/documents/:documentId',
+    requireReady,
+    asyncRoute(async (req, res) => {
+      const ws = await ownWorkspace(req);
+      if (!isUuid(req.params.documentId) || !(await d.documents.remove(ws.workspaceId, req.params.documentId))) throw new AppError('INVALID_REQUEST', 'no such document', 404);
+      res.json({ ok: true });
+    }),
+  );
+
+  app.post(
+    '/api/workspace/messages',
+    requireReady,
+    asyncRoute(async (req, res) => {
+      const ws = await ownWorkspace(req);
+      const body = (req.body ?? {}) as { callId?: unknown; question?: unknown; contact?: unknown };
+      const question = cleanText(String(body.question ?? '')).slice(0, 500);
+      const contact = cleanText(String(body.contact ?? '')).slice(0, 120) || null;
+      if (question.length < 3) throw new AppError('INVALID_REQUEST', 'a question is required', 400);
+      if ((await d.store.listMessages(ws.workspaceId, 100)).length >= 100) throw new AppError('RATE_LIMITED', 'message inbox is full', 429);
+      const callId = isUuid(body.callId) && (await d.store.getCall(ws.workspaceId, body.callId)) ? body.callId : null;
+      const message = { messageId: randomUUID(), callId, question, contact, createdAt: new Date() };
+      await d.store.createMessage(ws.workspaceId, message);
+      res.status(201).json(toMessageDto(message));
+    }),
+  );
+
+  app.delete(
+    '/api/workspace/messages/:messageId',
+    requireReady,
+    asyncRoute(async (req, res) => {
+      const ws = await ownWorkspace(req);
+      if (!(await d.store.deleteMessage(ws.workspaceId, req.params.messageId))) throw new AppError('INVALID_REQUEST', 'no such message', 404);
+      res.json({ ok: true });
+    }),
+  );
+
+  /** Puts passage text back next to the replies that cite it. A deleted document's text is gone. */
+  const withSources = async (call: StoredCall): Promise<StoredCall> => {
+    const ids = [...new Set(call.turns.flatMap((t) => t.sources?.map((s) => s.passageId) ?? []))];
+    if (!ids.length) return call;
+    const texts = new Map((await d.store.listPassages(call.workspaceId, ids)).map((p) => [p.passageId, p.text]));
+    return { ...call, turns: call.turns.map((t) => (t.sources ? { ...t, sources: t.sources.map((s) => ({ ...s, text: texts.get(s.passageId) ?? null })) } : t)) };
+  };
+
   app.post(
     '/api/calls',
     requireReady,
     asyncRoute(async (req, res) => {
       const sessionId = sessionOf(req);
-      const out = await d.calls.create({ sessionId, ip: req.ip ?? 'unknown', region: regionOf(req, d.config) });
+      const out = await d.calls.create({ sessionId, ip: req.ip ?? 'unknown', region: regionOf(req, d.config), workspace: await workspaceOf(req) });
       res.status(201).json(out);
     }),
   );
@@ -155,7 +304,7 @@ export function createApp(d: AppDeps): express.Express {
     '/api/calls',
     requireReady,
     asyncRoute(async (req, res) => {
-      const calls = await d.store.listCallsBySession(sessionOf(req), 20);
+      const calls = await d.store.listCallsBySession(idOf(await workspaceOf(req)), sessionOf(req), 20);
       res.setHeader('Cache-Control', 'no-store');
       res.json(calls.map(toSummary));
     }),
@@ -167,19 +316,23 @@ export function createApp(d: AppDeps): express.Express {
     asyncRoute(async (req, res) => {
       const sessionId = sessionOf(req);
       const callId = req.params.callId;
-      const call = isUuid(callId) ? await d.store.getCall(callId) : null;
+      const call = isUuid(callId) ? await d.store.getCall(idOf(await workspaceOf(req)), callId) : null;
       if (!call || call.sessionId !== sessionId) throw new AppError('CALL_NOT_FOUND', undefined, 404);
       res.setHeader('Cache-Control', 'no-store');
-      res.json(toDetail(call));
+      res.json(toDetail(await withSources(call)));
     }),
   );
 
   app.get(
     '/api/prompt/versions',
     requireReady,
-    asyncRoute(async (_req, res) => {
-      const versions = await d.store.listVersions(30);
-      const stats = await d.store.versionStats(versions.map((v) => v.version));
+    asyncRoute(async (req, res) => {
+      const workspaceId = idOf(await workspaceOf(req));
+      const versions = await d.store.listVersions(workspaceId, 30);
+      const stats = await d.store.versionStats(
+        workspaceId,
+        versions.map((v) => v.version),
+      );
       const active = versions[0]?.version ?? 0;
       res.setHeader('Cache-Control', 'no-store');
       res.json(versions.map((v) => toVersionDto(v, stats.get(v.version), active)));
@@ -193,8 +346,8 @@ export function createApp(d: AppDeps): express.Express {
       if (!bearerMatches(req, d.config.secrets.adminToken)) throw new AppError('INVALID_REQUEST', 'admin token required', 401);
       const to = Number((req.body as { toVersion?: unknown })?.toVersion);
       if (!Number.isInteger(to) || to < 1) throw new AppError('INVALID_REQUEST', 'toVersion must be a positive integer', 400);
-      if (!(await d.store.getVersion(to))) throw new AppError('INVALID_REQUEST', `version ${to} does not exist`, 404);
-      const saved = await d.learning.manualRollback(to);
+      if (!(await d.store.getVersion(DEMO_WORKSPACE_ID, to))) throw new AppError('INVALID_REQUEST', `version ${to} does not exist`, 404);
+      const saved = await d.learning.manualRollback(DEMO_WORKSPACE_ID, to);
       d.log.warn('manual rollback', { to, newVersion: saved.version });
       res.json({ version: saved.version, guidelines: saved.guidelines.length });
     }),
@@ -206,6 +359,10 @@ export function createApp(d: AppDeps): express.Express {
     void _next;
     if ((err as { type?: string }).type === 'entity.parse.failed') {
       res.status(400).json({ code: 'INVALID_REQUEST', detail: 'invalid JSON' });
+      return;
+    }
+    if ((err as { type?: string }).type === 'entity.too.large') {
+      res.status(413).json({ code: 'FILE_TOO_LARGE' });
       return;
     }
     const appErr = classifyError(err);

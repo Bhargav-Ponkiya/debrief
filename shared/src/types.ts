@@ -1,6 +1,7 @@
 import type { CriterionId } from './rubric';
 import type { ApiErrorBody } from './errors';
 import type { RegionVerdict } from './region';
+import type { Grounding, SourceRef } from './workspace';
 
 export type Speaker = 'agent' | 'customer';
 
@@ -12,6 +13,9 @@ export interface TranscriptTurn {
   atMs: number;
   /** The agent was cut off by the customer; `text` holds what was actually heard. */
   interrupted?: boolean;
+  /** Set on agent turns of workspaces that answer from documents. */
+  grounding?: Grounding;
+  sources?: SourceRef[];
 }
 
 /**
@@ -30,6 +34,8 @@ export interface TurnMetrics {
   ttsMs: number;
   totalMs: number;
   speculative: boolean;
+  /** Time the reply waited for passages to be looked up. Absent when there was nothing to look up. */
+  retrievalMs?: number;
 }
 
 export type CallStatus = 'created' | 'live' | 'analyzing' | 'complete' | 'failed';

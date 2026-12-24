@@ -18,12 +18,16 @@ import type { MediaPort } from '../providers/livekit';
 import type { Store } from '../db/store';
 import type { LearningService } from '../learning/service';
 import { reviewCall } from '../learning/reviewer';
-import { GREETING, buildSystemPrompt } from './prompt';
+import { buildSystemPrompt, type AgentProfile } from './prompt';
+import { ReplyGate, UNKNOWN_LINES, UNSURE_LINE, renderPassages } from './grounding';
+import type { Lookup } from './knowledge';
 import { TextChunker, isBackchannel, isSubstantive, normalizeForCompare } from './chunker';
 
 type Emit = <E extends keyof ServerToClientEvents>(event: E, ...args: Parameters<ServerToClientEvents[E]>) => void;
 
 export interface SessionDeps {
+  workspaceId: string;
+  profile: AgentProfile;
   stt: SttPort;
   tts: TtsPort;
   media: MediaPort;
@@ -77,6 +81,10 @@ interface Reply {
   lastAudioAt: number;
   firstTokenAt: number | null;
   firstTtsSendAt: number | null;
+  /** Only when answering from documents: what was looked up, and the check on what may be said. */
+  lookup: Lookup | null;
+  gate: ReplyGate | null;
+  sourcesSent: boolean;
   /** Set when this reply answers a customer turn. */
   timing: { turnIndex: number; speechEndAt: number; eotAt: number; speculative: boolean } | null;
   /** End the call once this reply has been heard. */
@@ -96,7 +104,8 @@ const IDLE_PROMPT = 'Are you still there?';
 /** ≈ -33 dBFS. Browser noise suppression keeps room noise well below this. */
 const VAD_RMS = 700;
 const VAD_TRIGGER_MS = 180;
-const TIME_LIMIT_GOODBYE = "We've reached the time limit for this demo call. Thanks for calling NovaTel, goodbye!";
+/** Greetings kept per voice and text. Each is a few hundred kB. */
+const MAX_CACHED_GREETINGS = 12;
 
 export class CallSession {
   private turns: TranscriptTurn[] = [];
@@ -117,6 +126,9 @@ export class CallSession {
   private timers: NodeJS.Timeout[] = [];
   private tick: NodeJS.Timeout | null = null;
   private llmFailures = 0;
+  /** Source tags of earlier replies, by turn index, so the model sees the format it must keep using. */
+  private tags = new Map<number, string>();
+  private unknowns = 0;
   private fatalError: ApiErrorBody | null = null;
 
   constructor(
@@ -130,8 +142,8 @@ export class CallSession {
 
   async start(): Promise<void> {
     const { d } = this;
-    const version = (await d.store.getVersion(this.promptVersion)) ?? (await d.learning.current());
-    this.system = buildSystemPrompt(version.guidelines);
+    const version = (await d.store.getVersion(d.workspaceId, this.promptVersion)) ?? (await d.learning.current(d.workspaceId));
+    this.system = buildSystemPrompt(d.profile.core, version.guidelines);
 
     d.media.onCustomerAudio((pcm) => {
       d.stt.send(pcm);
@@ -152,7 +164,7 @@ export class CallSession {
     }
     if (this.phase !== 'starting') return;
     this.agentReady = true;
-    await d.store.updateCall(this.callId, { status: 'live', startedAt: new Date() });
+    await d.store.updateCall(d.workspaceId, this.callId, { status: 'live', startedAt: new Date() });
     d.emit('call:ready', { callId: this.callId, promptVersion: this.promptVersion, maxCallSeconds: this.limits.maxCallSeconds });
     this.setState('listening');
     // If the browser never reports it can hear us, start anyway rather than hang.
@@ -183,17 +195,21 @@ export class CallSession {
     this.greet();
   }
 
+  private get greetingKey(): string {
+    return `${this.d.voice}|${this.d.profile.greeting}`;
+  }
+
   private greet(): void {
     const reply = this.newReply({ isGreeting: true });
     this.reply = reply;
-    const cached = this.d.greetingCache.get(this.d.voice);
+    const cached = this.d.greetingCache.get(this.greetingKey);
     if (cached) {
-      reply.text = reply.spoken = GREETING;
+      reply.text = reply.spoken = this.d.profile.greeting;
       reply.llmDone = true;
-      this.d.emit('agent:delta', { replyId: reply.id, text: GREETING });
+      this.d.emit('agent:delta', { replyId: reply.id, text: this.d.profile.greeting });
       this.playAudio(reply, cached);
     } else {
-      this.speakFixed(reply, GREETING);
+      this.speakFixed(reply, this.d.profile.greeting);
       this.flushTts(reply);
     }
   }
@@ -204,7 +220,7 @@ export class CallSession {
     this.abortSpeculation();
     const reply = this.newReply({ hangupAfter: 'time_limit' });
     this.reply = reply;
-    this.speakFixed(reply, TIME_LIMIT_GOODBYE);
+    this.speakFixed(reply, this.d.profile.goodbye);
     this.flushTts(reply);
     // Hard stop even if TTS stalls.
     this.timers.push(setTimeout(() => void this.end('time_limit'), 9000));
@@ -229,6 +245,7 @@ export class CallSession {
     if (this.reply && !this.reply.committed) this.commitAgentTurn(this.reply, true);
     this.reply?.abort.abort();
     this.abortSpeculation();
+    d.profile.knowledge?.close();
     d.stt.close();
     d.tts.close();
     await d.media.close().catch(() => undefined);
@@ -240,13 +257,14 @@ export class CallSession {
 
     const failed = reason === 'provider_error' || reason === 'server_shutdown';
     try {
-      await d.store.updateCall(this.callId, {
+      await d.store.updateCall(d.workspaceId, this.callId, {
         status: failed && this.turns.length === 0 ? 'failed' : 'analyzing',
         endedAt: new Date(),
         durationSec,
         endReason: reason,
         greetingAtMs: this.greetingAtMs,
-        turns: this.turns,
+        // Passage text stays in the document store only, so deleting a document really removes it.
+        turns: this.turns.map((t) => (t.sources ? { ...t, sources: t.sources.map((s) => ({ ...s, text: null })) } : t)),
         metrics: this.metrics,
         error: this.fatalError,
       });
@@ -272,13 +290,13 @@ export class CallSession {
     const customerTurns = this.turns.filter((t) => t.speaker === 'customer');
     if (!customerTurns.length) {
       const learning: LearningOutcome = { kind: 'skipped', reason: 'No customer speech was captured, so there was nothing to review.' };
-      await d.store.updateCall(this.callId, { status: 'complete', learning }).catch(() => undefined);
+      await d.store.updateCall(d.workspaceId, this.callId, { status: 'complete', learning }).catch(() => undefined);
       d.emit('review:done', { scorecard: null, learning });
       return;
     }
     d.emit('review:started');
     try {
-      const version = (await d.store.getVersion(this.promptVersion)) ?? (await d.learning.current());
+      const version = (await d.store.getVersion(d.workspaceId, this.promptVersion)) ?? (await d.learning.current(d.workspaceId));
       const { scorecard, proposal } = await reviewCall(d.llm, {
         turns: this.turns,
         metrics: this.metrics,
@@ -286,12 +304,14 @@ export class CallSession {
         guidelines: version.guidelines,
         maxGuidelines: this.limits.maxGuidelines,
         maxGuidelineChars: this.limits.maxGuidelineChars,
+        instructions: d.profile.core,
+        ...(d.profile.knowledge ? { documents: renderPassages(d.profile.knowledge.shown) } : {}),
       });
-      await d.store.updateCall(this.callId, { status: 'complete', scorecard });
-      let learning = await d.learning.consider({ callId: this.callId, promptVersion: this.promptVersion, scorecard, proposal, turns: this.turns });
-      const rollback = await d.learning.checkAutoRollback();
+      await d.store.updateCall(d.workspaceId, this.callId, { status: 'complete', scorecard });
+      let learning = await d.learning.consider({ workspaceId: d.workspaceId, callId: this.callId, promptVersion: this.promptVersion, scorecard, proposal, turns: this.turns });
+      const rollback = await d.learning.checkAutoRollback(d.workspaceId);
       if (rollback && learning.kind === 'skipped') learning = rollback;
-      await d.store.updateCall(this.callId, { learning });
+      await d.store.updateCall(d.workspaceId, this.callId, { learning });
       d.log.info('call reviewed', { score: scorecard.score, learning: learning.kind });
       d.emit('review:done', { scorecard, learning });
     } catch (err) {
@@ -299,7 +319,7 @@ export class CallSession {
       d.log.error('review failed', { code: appErr.code, err });
       const learning: LearningOutcome = { kind: 'skipped', reason: 'The review failed, so the prompt was not changed.' };
       const body: ApiErrorBody = { code: 'ANALYSIS_FAILED', detail: appErr.code };
-      await d.store.updateCall(this.callId, { status: 'complete', learning, error: body }).catch(() => undefined);
+      await d.store.updateCall(d.workspaceId, this.callId, { status: 'complete', learning, error: body }).catch(() => undefined);
       d.emit('call:error', { ...body, fatal: false });
       d.emit('review:done', { scorecard: null, learning });
     }
@@ -318,7 +338,10 @@ export class CallSession {
     });
     stt.on('update', (e) => {
       this.lastActivityAt = performance.now();
-      if (e.transcript) this.d.emit('transcript:partial', { text: e.transcript });
+      if (e.transcript) {
+        this.d.emit('transcript:partial', { text: e.transcript });
+        this.d.profile.knowledge?.hear(e.transcript);
+      }
       if (this.agentSpeaking() && isSubstantive(e.transcript)) this.bargeIn(e.transcript);
     });
     stt.on('eager', (e) => this.onEager(e));
@@ -415,7 +438,7 @@ export class CallSession {
     // Generate AND synthesise now, but hold the audio until Flux confirms the turn ended.
     const reply = this.newReply({ held: true });
     this.spec = { transcript: e.transcript, reply, startedAt: performance.now() };
-    void this.runLlm(reply, this.historyWith(e.transcript));
+    void this.answer(reply, e.transcript, true);
   }
 
   private onEndOfTurn(e: SttTurnEvent): void {
@@ -454,7 +477,7 @@ export class CallSession {
     reply.timing = timing;
     this.reply = reply;
     this.setState('thinking');
-    void this.runLlm(reply, this.historyWith(null));
+    void this.answer(reply, text, false);
   }
 
   // ───────────────────────────── LLM → TTS ─────────────────────────────
@@ -483,6 +506,9 @@ export class CallSession {
       lastAudioAt: performance.now(),
       firstTokenAt: null,
       firstTtsSendAt: null,
+      lookup: null,
+      gate: null,
+      sourcesSent: false,
       timing: null,
       hangupAfter: opts.hangupAfter ?? null,
       isGreeting: opts.isGreeting ?? false,
@@ -492,29 +518,72 @@ export class CallSession {
   /** Chat history for the model; `pending` is an uncommitted customer turn (speculation). */
   private historyWith(pending: string | null): ChatMessage[] {
     const msgs: ChatMessage[] = [{ role: 'user', text: '(The call connects.)' }];
-    for (const t of this.turns) msgs.push({ role: t.speaker === 'agent' ? 'model' : 'user', text: t.interrupted ? `${t.text} [cut off by the customer]` : t.text });
+    for (const t of this.turns) {
+      const agent = t.speaker === 'agent';
+      const tag = agent && this.d.profile.knowledge ? `${this.tags.get(t.index) ?? '[chat]'} ` : '';
+      msgs.push({ role: agent ? 'model' : 'user', text: `${tag}${t.text}${t.interrupted ? ' [cut off by the customer]' : ''}` });
+    }
     if (pending) msgs.push({ role: 'user', text: pending });
     return msgs;
   }
 
+  /** Answers what the caller just said, looking it up first when the workspace has documents. */
+  private async answer(reply: Reply, said: string, pending: boolean): Promise<void> {
+    const history = this.historyWith(pending ? said : null);
+    const { knowledge } = this.d.profile;
+    if (!knowledge) return this.runLlm(reply, history);
+
+    const earlier = this.turns.filter((t) => t.speaker === 'customer').map((t) => t.text);
+    if (!pending) earlier.pop();
+    const lookup = await knowledge.lookup(said, earlier.at(-1) ?? null);
+    if (reply.cancelled) return;
+    reply.lookup = lookup;
+    this.d.log.debug('looked up', { via: lookup.via, waitedMs: lookup.waitedMs, passages: lookup.passages.length });
+    const block = `<passages>\n${renderPassages(lookup.passages) || '(nothing relevant was found)'}\n</passages>`;
+    // A small set stays at the front, where the provider can reuse it between turns; search results go with the question.
+    const at = history[knowledge.whole ? 0 : history.length - 1];
+    at.text = `${block}\n\n${knowledge.whole ? at.text : `The caller said: ${at.text}`}`;
+    return this.runLlm(reply, history);
+  }
+
+  private newGate(lookup: Lookup): ReplyGate {
+    return new ReplyGate(lookup.passages, this.turns.map((t) => t.text).join('\n'));
+  }
+
   /** Streams the model into TTS. Held (speculative) replies synthesise silently until confirmed. */
   private async runLlm(reply: Reply, history: ChatMessage[], attempt = 1): Promise<void> {
+    // Fresh on every attempt, so a retry doesn't inherit half a tag.
+    const gate = reply.lookup ? this.newGate(reply.lookup) : null;
+    reply.gate = gate;
+    let refused = false;
     try {
       for await (const delta of this.d.llm.streamReply({ system: this.system, history, signal: reply.abort.signal })) {
         if (reply.cancelled) return;
         reply.firstTokenAt ??= performance.now();
-        reply.text += delta;
-        if (!reply.held) this.d.emit('agent:delta', { replyId: reply.id, text: delta });
+        const text = gate ? gate.push(delta) : delta;
+        if (gate?.grounding === 'unknown') {
+          refused = true;
+          break;
+        }
+        if (!gate) {
+          reply.text += text;
+          if (!reply.held) this.d.emit('agent:delta', { replyId: reply.id, text });
+        }
         const hadSpoken = Boolean(reply.spoken);
-        for (const chunk of reply.chunker.push(delta)) this.speakChunk(reply, chunk);
+        for (const chunk of reply.chunker.push(text)) {
+          refused = !this.speakChecked(reply, chunk);
+          if (refused) break;
+        }
         // Flush once early so the first clause is synthesised immediately; the rest flushes at the end.
         if (!hadSpoken && reply.spoken) this.flushTts(reply);
+        if (refused) break;
       }
       if (reply.cancelled) return;
       reply.llmDone = true;
       this.llmFailures = 0;
-      const rest = reply.chunker.end();
-      if (rest) this.speakChunk(reply, rest);
+      const rest = refused ? null : reply.chunker.end();
+      if (rest) refused = !this.speakChecked(reply, rest);
+      if (gate && (refused || !reply.spoken)) this.refuse(reply);
       if (!reply.spoken) this.speakFixed(reply, FALLBACK_TRANSIENT);
       this.flushTts(reply);
       reply.lastAudioAt = performance.now();
@@ -539,11 +608,50 @@ export class CallSession {
       if (fatal) this.fatalError = appErr.toBody();
       reply.hangupAfter = fatal ? 'provider_error' : null;
       reply.spoken = '';
+      reply.lookup = null; // an apology for a fault, not an answer
+      reply.gate = null;
       reply.chunker = new TextChunker();
       this.speakFixed(reply, fatal ? FALLBACK_FATAL : FALLBACK_TRANSIENT);
       this.flushTts(reply);
       if (fatal) this.timers.push(setTimeout(() => void this.end('provider_error'), 10_000));
     }
+  }
+
+  /** Speaks a clause, unless it came from documents and contains a figure nothing backs up. */
+  private speakChecked(reply: Reply, chunk: string): boolean {
+    const { gate } = reply;
+    if (gate) {
+      if (!gate.supports(chunk)) {
+        this.d.log.info('unsupported figure held back', { replyId: reply.id });
+        return false;
+      }
+      const text = reply.text ? ` ${chunk}` : chunk;
+      reply.text += text;
+      this.sendSources(reply);
+      if (!reply.held) this.d.emit('agent:delta', { replyId: reply.id, text });
+    }
+    this.speakChunk(reply, chunk);
+    return true;
+  }
+
+  /** The documents don't answer this: says so in fixed words, so nothing can be made up. */
+  private refuse(reply: Reply): void {
+    if (reply.spoken) {
+      reply.text += ` ${UNSURE_LINE}`;
+      if (!reply.held) this.d.emit('agent:delta', { replyId: reply.id, text: ` ${UNSURE_LINE}` });
+      this.speakChunk(reply, UNSURE_LINE);
+      return;
+    }
+    reply.gate = null;
+    this.sendSources(reply);
+    this.speakFixed(reply, UNKNOWN_LINES[this.unknowns % UNKNOWN_LINES.length]);
+  }
+
+  /** Shows where the reply comes from as it starts, not after it ends. */
+  private sendSources(reply: Reply): void {
+    if (!reply.lookup || reply.held || reply.sourcesSent) return;
+    reply.sourcesSent = true;
+    this.d.emit('agent:sources', { replyId: reply.id, grounding: reply.gate?.grounding ?? 'unknown', sources: reply.gate?.sources ?? [] });
   }
 
   /** Replaces a reply's text with a fixed line (fallbacks, idle prompt, goodbye). */
@@ -560,7 +668,10 @@ export class CallSession {
     reply.timing = timing;
     this.reply = reply;
     this.setState('thinking');
-    if (reply.text) this.d.emit('agent:delta', { replyId: reply.id, text: reply.text });
+    if (reply.text) {
+      this.sendSources(reply);
+      this.d.emit('agent:delta', { replyId: reply.id, text: reply.text });
+    }
     const held = reply.heldAudio;
     reply.heldAudio = [];
     for (const pcm of held) this.playAudio(reply, pcm);
@@ -604,7 +715,7 @@ export class CallSession {
 
   private playAudio(reply: Reply, pcm: Buffer): void {
     const now = performance.now();
-    if (reply.isGreeting && !this.d.greetingCache.has(this.d.voice)) (this.greetingBuffer ??= []).push(pcm);
+    if (reply.isGreeting && !this.d.greetingCache.has(this.greetingKey)) (this.greetingBuffer ??= []).push(pcm);
     reply.allAudio.push(pcm);
     reply.audioMs += this.bytesToMs(pcm.length);
     reply.lastAudioAt = now;
@@ -625,6 +736,7 @@ export class CallSession {
       ttsMs: Math.max(0, Math.round((reply.ttsFirstAudioAt ?? now) - (reply.firstTtsSendAt ?? now))),
       totalMs: Math.max(0, Math.round(now - t.speechEndAt)),
       speculative: t.speculative,
+      ...(reply.lookup && reply.lookup.via !== 'whole' ? { retrievalMs: reply.lookup.waitedMs } : {}),
     };
     this.metrics.push(m);
     this.d.emit('turn:metrics', m);
@@ -663,7 +775,9 @@ export class CallSession {
 
   private completeReply(r: Reply): void {
     if (r.isGreeting && this.greetingBuffer && r.firstAudioAt !== null) {
-      this.d.greetingCache.set(this.d.voice, Buffer.concat(this.greetingBuffer));
+      const cache = this.d.greetingCache;
+      if (cache.size >= MAX_CACHED_GREETINGS) cache.delete(cache.keys().next().value!);
+      cache.set(this.greetingKey, Buffer.concat(this.greetingBuffer));
       this.greetingBuffer = null;
     }
     this.commitAgentTurn(r, false);
@@ -712,16 +826,20 @@ export class CallSession {
         text = `${r.spoken.slice(0, space > 0 ? space : cut).trim()}…`;
       } else interrupted = false;
     }
-    this.pushTurn('agent', text.trim(), r.firstAudioAt ?? performance.now(), interrupted);
+    const about = r.lookup ? { grounding: r.gate?.grounding ?? ('unknown' as const), sources: r.gate?.sources ?? [] } : undefined;
+    if (r.lookup) this.tags.set(this.turns.length, r.gate?.tag ?? '[none]');
+    if (about?.grounding === 'unknown') this.unknowns++;
+    this.pushTurn('agent', text.trim(), r.firstAudioAt ?? performance.now(), interrupted, about);
   }
 
-  private pushTurn(speaker: 'agent' | 'customer', text: string, at: number, interrupted = false): TranscriptTurn {
+  private pushTurn(speaker: 'agent' | 'customer', text: string, at: number, interrupted = false, about?: Pick<TranscriptTurn, 'grounding' | 'sources'>): TranscriptTurn {
     const turn: TranscriptTurn = {
       index: this.turns.length,
       speaker,
       text,
       atMs: Math.max(0, Math.round(at - (this.lineOpenAt ?? at))),
       ...(interrupted ? { interrupted: true } : {}),
+      ...about,
     };
     this.turns.push(turn);
     this.d.emit('transcript:turn', turn);

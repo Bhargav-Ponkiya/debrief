@@ -1,4 +1,5 @@
 import type { ApiErrorBody } from './errors';
+import type { Grounding, SourceRef } from './workspace';
 import type { EndReason, LearningOutcome, Scorecard, TranscriptTurn, TurnMetrics } from './types';
 
 export type AgentState = 'connecting' | 'listening' | 'thinking' | 'speaking';
@@ -13,6 +14,8 @@ export interface ServerToClientEvents {
   'transcript:turn': (p: TranscriptTurn) => void;
   /** Agent words as they are generated, keyed by reply id. */
   'agent:delta': (p: { replyId: number; text: string }) => void;
+  /** The passages behind the reply being spoken, sent before its first word. */
+  'agent:sources': (p: { replyId: number; grounding: Grounding; sources: SourceRef[] }) => void;
   'turn:metrics': (p: TurnMetrics) => void;
   'call:warning': (p: { kind: 'time_limit_soon'; secondsLeft: number }) => void;
   'call:ended': (p: { reason: EndReason; durationSec: number }) => void;

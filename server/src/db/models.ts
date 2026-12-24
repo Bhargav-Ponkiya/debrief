@@ -2,12 +2,27 @@ import mongoose, { Schema } from 'mongoose';
 
 const CALL_TTL_DAYS = 30;
 
-const turnSchema = new Schema({ index: Number, speaker: { type: String, enum: ['agent', 'customer'] }, text: String, atMs: Number, interrupted: Boolean }, { _id: false });
+const turnSchema = new Schema(
+  {
+    index: Number,
+    speaker: { type: String, enum: ['agent', 'customer'] },
+    text: String,
+    atMs: Number,
+    interrupted: Boolean,
+    grounding: String,
+    sources: { type: [Schema.Types.Mixed], default: undefined },
+  },
+  { _id: false },
+);
 
-const metricSchema = new Schema({ turnIndex: Number, endOfTurnMs: Number, llmMs: Number, ttsMs: Number, totalMs: Number, speculative: Boolean }, { _id: false });
+const metricSchema = new Schema(
+  { turnIndex: Number, endOfTurnMs: Number, llmMs: Number, ttsMs: Number, totalMs: Number, speculative: Boolean, retrievalMs: Number },
+  { _id: false },
+);
 
 const callSchema = new Schema(
   {
+    workspaceId: { type: String, required: true },
     callId: { type: String, required: true, unique: true },
     /** Random per-browser id; lets a visitor list only their own calls. */
     sessionId: { type: String, required: true, index: true },
@@ -31,24 +46,6 @@ const callSchema = new Schema(
   { versionKey: false, minimize: false },
 );
 callSchema.index({ createdAt: -1 });
-callSchema.index({ promptVersion: 1, status: 1 });
-
-const guidelineSchema = new Schema({ id: String, text: String, addedInVersion: Number, rationale: String }, { _id: false });
-
-const promptVersionSchema = new Schema(
-  {
-    version: { type: Number, required: true, unique: true },
-    parentVersion: { type: Number, default: null },
-    kind: { type: String, enum: ['seed', 'learned', 'rollback'], required: true },
-    summary: { type: String, required: true },
-    guidelines: { type: [guidelineSchema], default: [] },
-    change: { type: Schema.Types.Mixed, default: null },
-    triggeredByCallId: { type: String, default: null },
-    scoreBefore: { type: Number, default: null },
-    createdAt: { type: Date, default: () => new Date() },
-  },
-  { versionKey: false, minimize: false },
-);
+callSchema.index({ workspaceId: 1, promptVersion: 1, status: 1 });
 
 export const CallModel = mongoose.model('Call', callSchema);
-export const PromptVersionModel = mongoose.model('PromptVersion', promptVersionSchema);

@@ -8,6 +8,8 @@ import { DEV_REGION_KEYS, REGION_PUBLIC_KEY } from '@debrief/shared/region-keys'
 
 export interface Config {
   nodeEnv: 'development' | 'production' | 'test';
+  /** Production settings apply: NODE_ENV says so, or the host is Render. */
+  isProd: boolean;
   port: number;
   clientOrigins: string[];
   mongo: { uri: string; dbName: string | undefined };
@@ -31,6 +33,7 @@ export interface Config {
     callsPerDay: number;
     idleSeconds: number;
   };
+  workspaces: { perIpDay: number; max: number };
   learning: {
     enabled: boolean;
     maxGuidelines: number;
@@ -137,6 +140,7 @@ export function loadConfig(env: Env = process.env): Config {
 
   const config: Config = {
     nodeEnv,
+    isProd,
     port: r.int('PORT', 3001, 1, 65535),
     clientOrigins,
     mongo: { uri: mongoUri, dbName: env.MONGODB_DB_NAME?.trim() || (isProd ? 'debrief' : 'debrief-dev') },
@@ -167,6 +171,11 @@ export function loadConfig(env: Env = process.env): Config {
       callsPerIpDay: r.int('CALLS_PER_IP_DAY', 20, 1, 10000),
       callsPerDay: r.int('CALLS_PER_DAY', 200, 1, 100000),
       idleSeconds: r.int('IDLE_SECONDS', 40, 10, 300),
+    },
+    workspaces: {
+      perIpDay: r.int('WORKSPACES_PER_IP_DAY', 5, 1, 1000),
+      // The free database holds 512 MB; a full workspace takes about 2 MB.
+      max: r.int('MAX_WORKSPACES', 150, 1, 10000),
     },
     learning: {
       enabled: r.bool('LEARNING_ENABLED', true),

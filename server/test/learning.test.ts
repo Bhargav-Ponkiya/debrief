@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { Guideline, Scorecard, TranscriptTurn } from '@debrief/shared';
+import { DEMO_WORKSPACE_ID, type Guideline, type Scorecard, type TranscriptTurn } from '@debrief/shared';
 import { applyProposal, copiesCustomer, renderTranscript, sanitizeCustomerText, shouldRollback } from '../src/learning/guidelines';
 import { assembleReview, measuredCriteria } from '../src/learning/reviewer';
 import { LearningService } from '../src/learning/service';
 import { MemoryStore } from '../src/db/store';
 import { logger } from '../src/lib/logger';
 
+const WS = DEMO_WORKSPACE_ID;
 const limits = { maxGuidelines: 3, maxGuidelineChars: 120 };
 const turns: TranscriptTurn[] = [
   { index: 0, speaker: 'agent', text: 'Hi, this is Sarah.', atMs: 300 },
@@ -97,7 +98,7 @@ describe('review assembly', () => {
         moments: [],
         proposal: { action: 'none' },
       },
-      { turns, metrics: [], greetingAtMs: 400, guidelines: [], maxGuidelines: 8, maxGuidelineChars: 240 },
+      { turns, metrics: [], greetingAtMs: 400, guidelines: [], maxGuidelines: 8, maxGuidelineChars: 240, instructions: '' },
       'reviewer',
     );
     // greeting 10 + responsiveness 20 + acknowledged 25 + policy 25; clear_resolution missing → fail
@@ -116,7 +117,7 @@ describe('review assembly', () => {
         moments: [],
         proposal: { action: 'none' },
       },
-      { turns, metrics: [], greetingAtMs: 400, guidelines: [], maxGuidelines: 8, maxGuidelineChars: 240 },
+      { turns, metrics: [], greetingAtMs: 400, guidelines: [], maxGuidelines: 8, maxGuidelineChars: 240, instructions: '' },
       'reviewer',
     );
     expect(scorecard.score).toBe(100);
@@ -146,11 +147,12 @@ describe('LearningService (global, guarded)', () => {
   it('applies one change, then honours the cooldown', async () => {
     const store = new MemoryStore();
     const svc = new LearningService(store, settings, logger);
-    await svc.seedIfEmpty();
-    const first = await svc.consider({ callId: 'c1', promptVersion: 1, scorecard: card(60), proposal, turns });
+    await svc.seedIfEmpty(WS);
+    const first = await svc.consider({ workspaceId: WS, callId: 'c1', promptVersion: 1, scorecard: card(60), proposal, turns });
     expect(first.kind).toBe('applied');
-    expect((await svc.current()).version).toBe(2);
+    expect((await svc.current(WS)).version).toBe(2);
     const second = await svc.consider({
+      workspaceId: WS,
       callId: 'c2',
       promptVersion: 2,
       scorecard: card(60),
@@ -163,17 +165,18 @@ describe('LearningService (global, guarded)', () => {
 
   it('leaves good calls and timing-only failures alone', async () => {
     const svc = new LearningService(new MemoryStore(), settings, logger);
-    await svc.seedIfEmpty();
-    expect((await svc.consider({ callId: 'c', promptVersion: 1, scorecard: card(95), proposal, turns })).kind).toBe('skipped');
-    const timing = await svc.consider({ callId: 'c', promptVersion: 1, scorecard: card(70, false), proposal, turns });
+    await svc.seedIfEmpty(WS);
+    expect((await svc.consider({ workspaceId: WS, callId: 'c', promptVersion: 1, scorecard: card(95), proposal, turns })).kind).toBe('skipped');
+    const timing = await svc.consider({ workspaceId: WS, callId: 'c', promptVersion: 1, scorecard: card(70, false), proposal, turns });
     expect(timing.kind === 'skipped' && timing.reason).toMatch(/timing/);
   });
 
   it('does not apply a review made against an older version', async () => {
     const svc = new LearningService(new MemoryStore(), { ...settings, cooldownMinutes: 0 }, logger);
-    await svc.seedIfEmpty();
-    await svc.consider({ callId: 'c1', promptVersion: 1, scorecard: card(60), proposal, turns });
+    await svc.seedIfEmpty(WS);
+    await svc.consider({ workspaceId: WS, callId: 'c1', promptVersion: 1, scorecard: card(60), proposal, turns });
     const stale = await svc.consider({
+      workspaceId: WS,
       callId: 'c2',
       promptVersion: 1,
       scorecard: card(60),
@@ -186,18 +189,18 @@ describe('LearningService (global, guarded)', () => {
   it('rolls back automatically when a change makes scores clearly worse', async () => {
     const store = new MemoryStore();
     const svc = new LearningService(store, { ...settings, cooldownMinutes: 0 }, logger);
-    await svc.seedIfEmpty();
+    await svc.seedIfEmpty(WS);
     const scored = async (v: number, score: number, id: string) => {
-      await store.createCall({ callId: id, sessionId: 's', ipHash: 'h', roomName: 'r', promptVersion: v });
-      await store.updateCall(id, { status: 'complete', scorecard: card(score) });
+      await store.createCall(WS, { callId: id, sessionId: 's', ipHash: 'h', roomName: 'r', promptVersion: v });
+      await store.updateCall(WS, id, { status: 'complete', scorecard: card(score) });
     };
     await scored(1, 90, 'a');
     await scored(1, 90, 'b');
-    await svc.consider({ callId: 'b', promptVersion: 1, scorecard: card(60), proposal, turns });
+    await svc.consider({ workspaceId: WS, callId: 'b', promptVersion: 1, scorecard: card(60), proposal, turns });
     for (const id of ['x', 'y', 'z']) await scored(2, 70, id);
-    const out = await svc.checkAutoRollback();
+    const out = await svc.checkAutoRollback(WS);
     expect(out?.kind).toBe('rolled_back');
-    const cur = await svc.current();
+    const cur = await svc.current(WS);
     expect(cur.version).toBe(3);
     expect(cur.kind).toBe('rollback');
     expect(cur.guidelines).toEqual([]);
@@ -206,10 +209,10 @@ describe('LearningService (global, guarded)', () => {
   it('manual rollback appends a new version and keeps history', async () => {
     const store = new MemoryStore();
     const svc = new LearningService(store, { ...settings, cooldownMinutes: 0 }, logger);
-    await svc.seedIfEmpty();
-    await svc.consider({ callId: 'c1', promptVersion: 1, scorecard: card(60), proposal, turns });
-    const v = await svc.manualRollback(1);
+    await svc.seedIfEmpty(WS);
+    await svc.consider({ workspaceId: WS, callId: 'c1', promptVersion: 1, scorecard: card(60), proposal, turns });
+    const v = await svc.manualRollback(WS, 1);
     expect(v.version).toBe(3);
-    expect((await store.listVersions(10)).map((x) => x.version)).toEqual([3, 2, 1]);
+    expect((await store.listVersions(WS, 10)).map((x) => x.version)).toEqual([3, 2, 1]);
   });
 });

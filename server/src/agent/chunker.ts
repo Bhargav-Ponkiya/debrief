@@ -58,10 +58,10 @@ export class TextChunker {
     let m: RegExpExecArray | null;
     while ((m = SENTENCE_END.exec(this.buffer))) {
       const end = m.index + m[0].length;
-      // Need the following whitespace to know the sentence really ended ("3.5" or "Mr." mid-stream).
+      // Need the following whitespace to know the sentence really ended ("3.5", "Mr." or a list number, mid-stream).
       if (end < this.buffer.length) {
         const before = this.buffer.slice(Math.max(0, m.index - 3), m.index + 1);
-        if (/\b(Mr|Mrs|Ms|Dr|St|vs)\.$/i.test(before) || /\d\.$/.test(before)) continue;
+        if (/\b(Mr|Mrs|Ms|Dr|St|vs)\.$/i.test(before) || /^\s*\d+\.$/.test(this.buffer.slice(0, m.index + 1))) continue;
         return end;
       }
     }

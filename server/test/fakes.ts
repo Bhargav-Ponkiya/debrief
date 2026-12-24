@@ -4,6 +4,7 @@ import { performance } from 'node:perf_hooks';
 import type { SttPort } from '../src/providers/deepgramStt';
 import type { TtsPort } from '../src/providers/deepgramTts';
 import type { MediaPort, TokenIssuer } from '../src/providers/livekit';
+import type { EmbeddingPort } from '../src/providers/embeddings';
 import type { ChatMessage, LlmPort } from '../src/providers/gemini';
 
 export const RATE = 24000;
@@ -105,6 +106,28 @@ export class FakeLlm implements LlmPort {
     return this.review as T;
   }
   async ping() {}
+}
+
+/** Puts texts that share words close together, so search behaves sensibly without a network. */
+export class FakeEmbeddings implements EmbeddingPort {
+  queries: string[] = [];
+  failWith: Error | null = null;
+  delayMs = 0;
+  private vector(text: string): number[] {
+    const v = new Array<number>(768).fill(0);
+    for (const w of text.toLowerCase().match(/[a-z]{4,}|\d+/g) ?? []) v[[...w].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 768, 7)] += 1;
+    return v;
+  }
+  async embedQuery(text: string) {
+    this.queries.push(text);
+    await new Promise((r) => setTimeout(r, this.delayMs));
+    if (this.failWith) throw this.failWith;
+    return this.vector(text);
+  }
+  async embedPassages(passages: Array<{ title: string; text: string }>) {
+    if (this.failWith) throw this.failWith;
+    return passages.map((p) => this.vector(`${p.title} ${p.text}`));
+  }
 }
 
 export class FakeTokens implements TokenIssuer {

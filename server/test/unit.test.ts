@@ -138,9 +138,9 @@ describe('turn-taking heuristics', () => {
 
 describe('system prompt', () => {
   it('keeps the core intact and appends guidelines after it', () => {
-    const p = buildSystemPrompt([{ id: 'g1', text: 'Confirm the date before the amount.', addedInVersion: 2, rationale: '' }]);
+    const p = buildSystemPrompt(CORE_PROMPT, [{ id: 'g1', text: 'Confirm the date before the amount.', addedInVersion: 2, rationale: '' }]);
     expect(p.startsWith(CORE_PROMPT)).toBe(true);
     expect(p).toContain('- Confirm the date before the amount.');
-    expect(buildSystemPrompt([])).toBe(CORE_PROMPT);
+    expect(buildSystemPrompt(CORE_PROMPT, [])).toBe(CORE_PROMPT);
   });
 });

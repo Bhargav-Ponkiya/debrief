@@ -1,7 +1,7 @@
 import type { AddressInfo } from 'node:net';
 import { createServer, type Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
-import { REGION_HEADER, SESSION_HEADER } from '@debrief/shared';
+import { DEMO_WORKSPACE_ID, FILENAME_HEADER, REGION_HEADER, SESSION_HEADER, WORKSPACE_HEADER, type CreateWorkspaceResponse, type WorkspaceDto } from '@debrief/shared';
 import { DEV_REGION_KEYS, REGION_PUBLIC_KEY } from '@debrief/shared/region-keys';
 import { attestRegion } from '../../client/api/region';
 import { loadConfig } from '../src/config/env';
@@ -10,7 +10,9 @@ import { LearningService } from '../src/learning/service';
 import { CallManager } from '../src/calls/manager';
 import { createApp } from '../src/http/app';
 import { configureLogger, logger } from '../src/lib/logger';
-import { FakeLlm, FakeMedia, FakeStt, FakeTokens, FakeTts, RATE } from './fakes';
+import { WorkspaceService } from '../src/workspaces/service';
+import { DocumentService } from '../src/documents/service';
+import { FakeEmbeddings, FakeLlm, FakeMedia, FakeStt, FakeTokens, FakeTts, RATE } from './fakes';
 
 configureLogger({ level: 'error', pretty: true });
 
@@ -36,14 +38,17 @@ async function start(overrides: Record<string, string> = {}) {
   const config = loadConfig({ ...env, ...overrides });
   const store = new MemoryStore();
   const learning = new LearningService(store, config.learning, logger);
-  await learning.seedIfEmpty();
+  await learning.seedIfEmpty(DEMO_WORKSPACE_ID);
   const llm = new FakeLlm();
   const tokens = new FakeTokens();
+  const embeddings = new FakeEmbeddings();
+  const workspaces = new WorkspaceService(store, learning, config.workspaces, logger);
+  const documents = new DocumentService(store, embeddings, logger);
   const calls = new CallManager(
     config,
     store,
     learning,
-    { llm, tokens, ttsSampleRate: RATE, stt: () => new FakeStt(), tts: () => new FakeTts(), media: () => new FakeMedia() },
+    { llm, tokens, embeddings, ttsSampleRate: RATE, stt: () => new FakeStt(), tts: () => new FakeTts(), media: () => new FakeMedia() },
     logger,
   );
   const app = createApp({
@@ -51,6 +56,8 @@ async function start(overrides: Record<string, string> = {}) {
     store,
     learning,
     calls,
+    workspaces,
+    documents,
     providers: { llm, tokens },
     log: logger,
     isReady: () => true,
@@ -60,7 +67,7 @@ async function start(overrides: Record<string, string> = {}) {
   server = createServer(app);
   await new Promise<void>((r) => server!.listen(0, r));
   const base = `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
-  return { base, store, calls };
+  return { base, store, calls, documents, workspaces };
 }
 
 const session = '11111111-2222-4333-8444-555555555555';
@@ -197,5 +204,130 @@ describe('HTTP API', () => {
     expect((await fetch(`${base}/api/health/deep`)).status).toBe(401);
     const ok = await fetch(`${base}/api/health/deep`, { headers: { Authorization: 'Bearer health-secret' } });
     expect(ok.status).toBe(200);
+  });
+});
+
+describe('workspaces over HTTP', () => {
+  const headers = (credential?: string, sid = session, region = from('US', sid)) => ({
+    [SESSION_HEADER]: sid,
+    ...region,
+    ...(credential ? { [WORKSPACE_HEADER]: credential } : {}),
+  });
+  const create = async (base: string, name = 'Northwind Bikes', region = from('US')) => {
+    const res = await fetch(`${base}/api/workspaces`, {
+      method: 'POST',
+      headers: { ...headers(undefined, session, region), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    const body = (await res.json()) as CreateWorkspaceResponse;
+    return { res, body, credential: `${body.workspace?.workspaceId}.${body.ownerKey}` };
+  };
+  const upload = (base: string, credential: string, name: string, body: string | Buffer, region = from('US')) =>
+    fetch(`${base}/api/workspace/documents`, {
+      method: 'POST',
+      headers: { ...headers(credential, session, region), [FILENAME_HEADER]: encodeURIComponent(name) },
+      body: new Uint8Array(Buffer.from(body)),
+    });
+  const read = async (base: string, credential: string) => (await (await fetch(`${base}/api/workspace`, { headers: headers(credential) })).json()) as WorkspaceDto;
+
+  it('creates a private workspace, reads a document and takes a call about it', async () => {
+    const { base, documents, store } = await start();
+    const { res, body, credential } = await create(base, '  Northwind\n<b>Bikes</b> ');
+    expect(res.status).toBe(201);
+    expect(body.workspace).toMatchObject({ name: 'Northwind b Bikes b', reading: 'empty', documents: [] });
+    expect(JSON.stringify([...store.workspaces.values()])).not.toContain(body.ownerKey);
+
+    const call = () => fetch(`${base}/api/calls`, { method: 'POST', headers: headers(credential) });
+    expect((await (await call()).json()).code).toBe('WORKSPACE_EMPTY');
+
+    const up = await upload(base, credential, 'Überblick.md', '# Returns\nUnused bikes can be returned within 30 days.');
+    expect(up.status).toBe(202);
+    expect(await up.json()).toMatchObject({ name: 'Überblick.md', status: 'processing' });
+    await documents.idle();
+    expect(await read(base, credential)).toMatchObject({ reading: 'whole', documents: [{ status: 'ready', passages: 1 }] });
+    expect((await call()).status).toBe(201);
+    // The call belongs to that workspace, not to the demo's history.
+    expect(await (await fetch(`${base}/api/calls`, { headers: headers() })).json()).toEqual([]);
+    expect(await (await fetch(`${base}/api/calls`, { headers: headers(credential) })).json()).toHaveLength(1);
+  });
+
+  it('answers a wrong, partial or missing key with 404, never with another workspace or the demo', async () => {
+    const { base } = await start({ WORKSPACES_PER_IP_DAY: '10' });
+    const a = await create(base);
+    const b = await create(base);
+    const [idA] = a.credential.split('.');
+    const [idB, keyB] = b.credential.split('.');
+    for (const bad of [`${idA}.${keyB}`, idA, `${idA}.`, `${idB}.x`, DEMO_WORKSPACE_ID, `${DEMO_WORKSPACE_ID}.x`, 'x']) {
+      for (const [method, path] of [
+        ['GET', '/api/workspace'],
+        ['DELETE', '/api/workspace'],
+        ['GET', '/api/calls'],
+        ['POST', '/api/calls'],
+        ['GET', '/api/prompt/versions'],
+        ['POST', '/api/workspace/messages'],
+      ]) {
+        const res = await fetch(`${base}${path}`, { method, headers: headers(bad) });
+        expect([bad, method, path, res.status]).toEqual([bad, method, path, 404]);
+      }
+    }
+    expect((await fetch(`${base}/api/workspace`, { method: 'DELETE', headers: headers() })).status).toBe(404);
+    expect((await read(base, b.credential)).workspaceId).toBe(idB);
+  });
+
+  it('refuses uploads from restricted countries before reading them, but still allows deleting', async () => {
+    const { base, store } = await start();
+    const { credential } = await create(base);
+    for (const region of [from('DE'), {}]) {
+      expect((await create(base, 'Second', region)).res.status).toBe(451);
+      expect((await upload(base, credential, 'a.txt', 'hello there, some text', region)).status).toBe(451);
+      const link = await fetch(`${base}/api/workspace/links`, {
+        method: 'POST',
+        headers: { ...headers(credential, session, region), 'Content-Type': 'application/json' },
+        body: '{"url":"https://example.com"}',
+      });
+      expect(link.status).toBe(451);
+    }
+    expect(store.documents).toEqual([]);
+    expect((await fetch(`${base}/api/workspace`, { method: 'DELETE', headers: headers(credential, session, from('DE')) })).status).toBe(200);
+    expect(store.workspaces.size).toBe(0);
+  });
+
+  it('limits file type, size, number of files and number of workspaces', async () => {
+    const { base, documents } = await start({ WORKSPACES_PER_IP_DAY: '1' });
+    const { credential } = await create(base);
+    expect((await (await create(base)).body) as unknown).toMatchObject({ code: 'WORKSPACE_LIMIT' });
+    const code = async (r: Promise<Response>) => ((await (await r).json()) as { code: string }).code;
+    expect(await code(upload(base, credential, 'x.exe', 'MZ...'))).toBe('FILE_TYPE');
+    expect(await code(upload(base, credential, 'big.txt', 'a'.repeat(2 * 1024 * 1024 + 1)))).toBe('FILE_TOO_LARGE');
+    for (let i = 0; i < 10; i++) expect((await upload(base, credential, `${i}.txt`, 'Our shop opens at nine every day.')).status).toBe(202);
+    expect(await code(upload(base, credential, '11.txt', 'Our shop opens at nine every day.'))).toBe('DOCUMENT_LIMIT');
+    await documents.idle();
+  });
+
+  it('takes a message for the team and lets the owner clear it', async () => {
+    const { base } = await start();
+    const { credential } = await create(base);
+    const res = await fetch(`${base}/api/workspace/messages`, {
+      method: 'POST',
+      headers: { ...headers(credential), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: 'Do you ship to Canada?', contact: 'sam@example.com', callId: session }),
+    });
+    expect(res.status).toBe(201);
+    const { messages } = await read(base, credential);
+    expect(messages).toMatchObject([{ question: 'Do you ship to Canada?', contact: 'sam@example.com', callId: null }]);
+    await fetch(`${base}/api/workspace/messages/${messages[0].messageId}`, { method: 'DELETE', headers: headers(credential) });
+    expect((await read(base, credential)).messages).toEqual([]);
+  });
+
+  it('forgets a workspace that nobody used, with everything in it', async () => {
+    const { base, store, documents, workspaces } = await start();
+    const { credential, body } = await create(base);
+    await upload(base, credential, 'a.txt', 'Our shop opens at nine every day.');
+    await documents.idle();
+    await store.updateWorkspace(body.workspace.workspaceId, { expiresAt: new Date(Date.now() - 1) });
+    expect((await fetch(`${base}/api/workspace`, { headers: headers(credential) })).status).toBe(404);
+    expect(await workspaces.sweepExpired()).toBe(1);
+    expect([store.workspaces.size, store.documents.length, store.passages.length]).toEqual([0, 0, 0]);
+    expect((await store.listVersions(DEMO_WORKSPACE_ID, 5)).length).toBe(1);
   });
 });
