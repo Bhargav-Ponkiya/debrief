@@ -1,262 +1,105 @@
-# Architecture — NovaTel Voice Agent
+# Architecture
 
-This document explains how every piece of the system fits together. Read this before changing anything in `server/src/services/` or `client/src/hooks/`.
+Debrief is a browser voice agent with a feedback loop. A visitor calls "Sarah", a support agent for the fictional telecom NovaTel. When the call ends, a reviewer model grades it against a fixed rubric, and the agent's shared prompt may gain one validated guideline.
 
----
-
-## High-Level System Diagram
+## Repository
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│                          BROWSER (React)                            │
-│  ┌──────────────┐   ┌──────────────────────────────────────────┐  │
-│  │ Microphone   │──▶│ LiveKitRoom (publishes 16kHz mono track) │  │
-│  └──────────────┘   └──────────────────────┬───────────────────┘  │
-│  ┌──────────────┐   ┌──────────────────────┴──────────────────┐  │
-│  │ Speaker      │◀──│ RoomAudioRenderer (subscribes to agent) │  │
-│  └──────────────┘   └─────────────────────────────────────────┘  │
-│                                                                   │
-│  Socket.IO is used ONLY for control events (transcripts, state,  │
-│  scorecard) — never for raw audio.                                │
-└─────────────────────────────────────────────────────────────────────┘
-                              ↕ LiveKit WebRTC (audio) + Socket.IO (control)
-┌─────────────────────────────────────────────────────────────────────┐
-│                       SERVER (Node.js + Express)                    │
-│                                                                     │
-│   ┌─────────────────────────────────────────────────────────┐     │
-│   │              AgentPipeline (per call)                    │     │
-│   │  ┌───────────┐   ┌────────────┐   ┌─────────────────┐  │     │
-│   │  │ Deepgram  │──▶│  Gemini    │──▶│  Deepgram       │  │     │
-│   │  │ STT WS    │   │  LLM API   │   │  TTS WS         │  │     │
-│   │  └───────────┘   └────────────┘   └─────────────────┘  │     │
-│   │       │                │                  │             │     │
-│   │       ▼                ▼                  ▼             │     │
-│   │  ┌──────────────────────────────────────────────┐      │     │
-│   │  │  CallRecorder (PCM buffers → WAV on disk)    │      │     │
-│   │  └──────────────────────────────────────────────┘      │     │
-│   └─────────────────────────────────────────────────────────┘     │
-│                                                                     │
-│         After call ends:                                            │
-│   │  ┌──────────────┐   ┌───────────────┐   ┌──────────────────┐    │
-│   │  │ Analysis     │──▶│ Self-Healing  │   │ PromptVersion DB │    │
-│   │  │ (Gemini QA)  │   │ Meta-Prompt   │   │ (Mongo)          │    │
-│   │  └──────────────┘   └───────────────┘   └──────────────────┘    │
-└─────────────────────────────────────────────────────────────────────┘
-                              ↕
-                  ┌──────────────────────┐
-                  │  MongoDB Atlas       │
-                  │  - calls             │
-                  │  - transcripts       │
-                  │  - analyses          │
-                  │  - prompt_versions   │
-                  └──────────────────────┘
+shared/   @debrief/shared  — types, socket events, error catalogue, rubric, demo scenarios (TS source)
+server/   @debrief/server  — Express + Socket.IO API; joins each call as a LiveKit participant
+client/   @debrief/client  — React 18 + Vite + Tailwind 4 single-page app
+e2e/      Playwright tests with a fake microphone (e2e/fixtures/caller.wav)
+scripts/  screenshots.mts — captures the UI at 375/768/1440 px, light and dark
+server/scripts/call-bot.ts — headless caller used to measure latency and barge-in
 ```
 
----
+## A call, end to end
 
-## Audio Pipeline — Why This Design
-
-### The Latency Budget
-Assessment requires <1.5s perceived latency. Here's how we hit it:
-
-| Stage | Time | What Happens |
-|---|---|---|
-| User stops speaking | 0ms | Last audio chunk sent to Deepgram |
-| Deepgram endpointing | +300ms | Silence detected, final transcript emitted |
-| Network → Gemini | +50ms | Server sends prompt to Google |
-| Gemini first token | +350ms | Gemini starts streaming response |
-| First complete sentence | +200ms | ~3-5 tokens into first sentence |
-| Deepgram first audio | +150ms | First audio chunk back over WS |
-| LiveKit WebRTC → browser | +50ms | Subscribed AudioTrack chunk |
-| Browser plays chunk | ~0ms | `<RoomAudioRenderer />` |
-| **Total perceived latency** | **~1300ms** | User hears agent start speaking |
-
-**Critical optimization:** We don't wait for Gemini to finish. The moment a complete sentence (or `:`/`;`/`\n`) appears in the stream buffer, we send it to Deepgram TTS. The agent starts speaking the first sentence while Gemini is still writing the second.
-
-### Interruption Flow (anti-self-interruption)
-Browser echo cancellation isn't perfect; Sarah's own voice occasionally bleeds into the mic and gets transcribed. Naïve barge-in (fire on any interim) caused Sarah to cut herself off mid-sentence. The hardened flow:
-
-1. Deepgram STT emits interim transcripts; server counts them per response.
-2. Barge-in fires only when **(a) interim text ≥ 3 chars AND (b) at least 2 interims received this response** — single transient blips from echo are filtered.
-3. `interruptTTS()` calls `AbortController.abort()` → Gemini stream stops.
-4. Sends `Clear` to Deepgram TTS WS → audio output stops.
-5. Clears LiveKit `AudioSource` capture queue → in-flight 10ms frames discarded.
-6. Frontend `tts:interrupted` event → UI clears streaming transcript.
-7. New customer turn processed normally.
-
-Trade-off: ~100–300ms extra barge-in latency vs. zero self-interruption. Worth it.
-
----
-
-## Why LiveKit + Socket.IO (Hybrid)
-
-The assessment requires LiveKit for WebRTC audio transport. We use LiveKit for **the audio pipeline itself** via the official `@livekit/rtc-node` SDK:
-
-- **Customer mic** → browser `LiveKitRoom` publishes 16kHz mono track → server `LiveKitTransport.setupAudioStream` subscribes → `agentPipeline.receiveAudio()` → Deepgram STT
-- **Agent voice** → Deepgram Aura → `livekitTransport.pushAgentAudio()` publishes via `AudioSource(16000)` → client `<RoomAudioRenderer />` plays it
-
-Socket.IO is used **exclusively for control events**: `call:start`, `transcript:interim`, `transcript:final`, `agent:thinking`, `agent:speaking`, `tts:interrupted`, `dead_air_detected`, `analysis:complete`, `prompt:evolved`. No raw audio crosses the Socket.IO channel.
-
-**Loom talking point:** "LiveKit handles the audio plane end-to-end — both directions go through the LiveKit room. Socket.IO carries only the control plane (transcripts, scorecard, prompt evolution events). This split keeps the audio path WebRTC-native while letting me stream rich structured events to the UI with minimal overhead."
-
----
-
-## Self-Healing Prompt Loop — Detailed Flow
-
-```
-┌──────────┐
-│ Call ends│
-└────┬─────┘
-     │
-     ▼
-┌────────────────────────────────────────┐
-│ 1. runCallAnalysis(callId, turns, ...) │
-│    - Builds transcript text             │
-│    - Sends to Gemini with analysis      │
-│      prompt (see PROMPTS.md)            │
-│    - Parses JSON scorecard              │
-│    - Saves to `analyses` collection     │
-└────────┬────────────────────────────────┘
-         │
-         ▼
-┌────────────────────────────────────────┐
-│ 2. generateAndApplyPatch(...)           │
-│    - If score >= 90: skip patch         │
-│    - Else: read current prompt          │
-│    - Send to Gemini with meta-prompt    │
-│      (failure_moments + transcript)     │
-│    - Parse JSON patch                   │
-│    - Apply patches to system prompt     │
-│      via section-targeted regex         │
-│    - Save as new PromptVersion          │
-└────────┬────────────────────────────────┘
-         │
-         ▼
-┌────────────────────────────────────────┐
-│ 3. Next call begins                     │
-│    - getCurrentPrompt() reads latest   │
-│      PromptVersion from DB             │
-│    - AgentPipeline initialized with     │
-│      the evolved prompt automatically   │
-└─────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant A as API (Render)
+  participant L as LiveKit Cloud
+  participant D as Deepgram
+  participant G as Gemini
+  B->>A: POST /api/calls (x-debrief-session)
+  A-->>B: callId, LiveKit token (mic-only, 10 min)
+  B->>A: socket call:join (ack)
+  A->>L: agent joins room
+  B->>L: publish microphone
+  B->>A: call:media-ready
+  A->>L: greeting audio (cached PCM)
+  loop each turn
+    L->>A: caller audio 16 kHz
+    A->>D: Flux STT (turn detection)
+    D-->>A: EagerEndOfTurn → start reply early
+    A->>G: Interactions API, streamed
+    G-->>A: text deltas
+    A->>D: Aura-2 TTS (first clause first)
+    D-->>A: PCM 24 kHz
+    A->>L: audio (held until EndOfTurn confirms)
+  end
+  B->>A: call:hangup
+  A->>G: review (JSON schema)
+  A-->>B: review:done → /calls/:id
 ```
 
-### Why this design is robust
+### Latency
 
-1. **Score gate (>= 90)**: Prevents unnecessary churn on already-good prompts
-2. **Section-targeted patches**: The meta-prompt forces Gemini to identify which `## Section` to modify; this prevents prompt drift where each iteration undoes the last
-3. **Typed failure_moments**: The analysis prompt outputs failures with an enum `type` field — the meta-prompt pattern-matches against this rather than free-form reasoning
-4. **Append-only versions**: We never overwrite — every version is stored with the call that triggered it (full audit trail)
+- **Early start.** Flux emits `EagerEndOfTurn` before it is sure the caller has finished. The server starts the LLM and TTS then, but holds the audio. On `EndOfTurn` with the same transcript the held audio plays at once; on `TurnResumed` or a different transcript it is discarded (`tts.clear()`).
+- **First clause first.** The chunker sends the first clause (≥ 6 words) to TTS as soon as it exists, then whole sentences.
+- **Cached greeting.** The greeting PCM is synthesized once per process.
+- **Measured, not estimated.** Each reply records end-of-turn, LLM first-token, TTS first-audio and total (end of the caller's last word → first agent audio frame). Word end times come from Flux and are mapped to arrival time on the server.
 
----
+### Barge-in
 
-## Data Model
+- Agent audio pauses when the caller's mic energy stays above about −33 dBFS for 180 ms (ignored during the first 250 ms of agent audio, to avoid echo), or when Flux reports `StartOfTurn`.
+- If the caller says something substantive, the reply is cancelled and the transcript records only what was actually heard, marked "cut off".
+- If it was a backchannel ("mm-hmm", "okay") or nothing intelligible within 1.3 s, playback resumes from where it paused.
 
-```
-┌──────────────┐       ┌──────────────┐       ┌──────────────┐
-│   Call       │       │ Transcript   │       │   Analysis   │
-├──────────────┤       ├──────────────┤       ├──────────────┤
-│ callId  (PK) │◀──1:1─│ callId  (FK) │       │ callId  (FK) │
-│ roomName     │       │ turns[]      │       │ rubric_score │
-│ startTime    │       │ deadAirSeg[] │       │ sentiment[]  │
-│ duration     │       │ fullText     │       │ call_flow[]  │
-│ audioFile    │       └──────────────┘       │ failures[]   │
-│ promptVer    │                              │ promptVer    │
-│ status       │                              └───────┬──────┘
-└──────────────┘                                      │
-                                                      │ triggers
-                                                      ▼
-                                              ┌─────────────────┐
-                                              │ PromptVersion   │
-                                              ├─────────────────┤
-                                              │ version  (PK)   │
-                                              │ systemPrompt    │
-                                              │ triggeredByCall │
-                                              │ patches[]       │
-                                              │ summary         │
-                                              └─────────────────┘
-```
+## Review and learning
 
----
+1. **Rubric** (`shared/src/rubric.ts`): greeting within 5 s (10, measured), acknowledged before solving (25, judged), accurate policy (25, judged), clear resolution (20, judged), no reply slower than 3 s (20, measured). The score is computed in code. A criterion the call never reached (for example, the caller hung up after one line) is marked n/a and left out of the total.
+2. **Reviewer** (`server/src/learning/reviewer.ts`): Gemini with a JSON schema. The transcript is passed as data, and customer text is sanitized first.
+3. **Proposal**: at most one of add, replace, remove or none. It is applied only if every check passes:
+   - score < 90 with at least one judged failure, and at least 2 customer turns
+   - the prompt version is unchanged since the call started, and the cooldown has passed
+   - the guideline is ≤ 240 characters, there are at most 8 in total, and it has no money, numbers, links or policy words
+   - it doesn't match injection patterns, isn't a near-duplicate of an existing guideline (Jaccard ≥ 0.6), and doesn't copy 6 or more consecutive words from the customer
+4. **Versions** are append-only (`seed`, `learned`, `rollback`). If a learned version averages at least 10 points below its parent over 3 or more calls, it is rolled back automatically. `POST /api/admin/rollback` (Bearer `ADMIN_TOKEN`) rolls back by hand.
 
-## Component Responsibility Map
+The core prompt (`server/src/agent/prompt.ts`) — role, policies, plans and boundaries — lives in code and is never edited by learning.
 
-### Backend (`server/src/`)
-| File | One-Line Responsibility |
-|---|---|
-| `index.ts` | Express + Socket.IO entry; wires events to pipeline |
-| `config/index.ts` | Reads + validates `.env`; single source of truth |
-| `services/agent/agentPipeline.ts` | The brain — orchestrates STT→LLM→TTS per call |
-| `services/stt/deepgramService.ts` | Streaming STT WebSocket wrapper |
-| `services/llm/geminiService.ts` | Gemini streaming generator + one-shot analysis call |
-| `services/tts/deepgramTtsService.ts` | Streaming TTS WebSocket wrapper |
-| `services/recorder/callRecorder.ts` | PCM chunk buffer → WAV file writer |
-| `services/analysis/callAnalysis.ts` | Post-call Gemini analysis → JSON scorecard |
-| `services/analysis/analysisPrompts.ts` | Prompt template builders (analysis + meta) |
-| `services/promptEvolution/selfHealingPrompt.ts` | Seed v1, generate patches, apply, save |
-| `database/models/*` | Mongoose schemas (Call, Transcript, Analysis, PromptVersion) |
-| `routes/*` | REST endpoints — calls, analysis, prompts, health |
-| `utils/audioUtils.ts` | WAV file writer + timestamp formatter |
+## Abuse and cost limits
 
-### Frontend (`client/src/`)
-| File | One-Line Responsibility |
-|---|---|
-| `pages/CallPage.tsx` | The call screen (mic + transcript + controls) |
-| `pages/DashboardPage.tsx` | QA analysis view (charts + transcript + prompt history) |
-| `components/call/VoiceCallInterface.tsx` | Socket.IO wiring + call state machine |
-| `components/call/LiveTranscript.tsx` | Real-time transcript bubbles |
-| `components/dashboard/QAScorecard.tsx` | Score ring + rubric checks |
-| `components/dashboard/SentimentChart.tsx` | Recharts line chart with escalation markers |
-| `components/dashboard/CallFlowTimeline.tsx` | Stage bar + per-turn classification |
-| `components/dashboard/TranscriptAnnotated.tsx` | Side-by-side transcript + AI annotations |
-| `components/dashboard/CallComparison.tsx` | Trend chart across all calls |
-| `components/dashboard/PromptVersionHistory.tsx` | Expandable version cards with diff |
-| `hooks/useAudioPipeline.ts` | Mic capture + TTS playback (Web Audio API) |
-| `services/api.ts` | Axios wrapper for REST calls |
+All of these are environment-configurable:
 
----
+- calls are capped at 3 minutes and end after 40 s idle
+- at most 3 concurrent calls, 6 per IP per hour, 20 per IP per day and 200 per day in total
+- unclaimed reservations expire after 60 s
+- `DEMO_ENABLED=false` is a kill switch
+- LiveKit tokens can publish the microphone only
+- IPs are stored only as salted hashes
+- call records expire after 30 days (TTL index); audio is never stored
 
-## Error Handling Strategy
+## Errors
 
-| Failure Mode | What Happens |
-|---|---|
-| Deepgram WebSocket disconnects | Pending audio buffered; reconnect on next chunk; logged |
-| Gemini API timeout | `AbortError` caught; user prompted to repeat |
-| Deepgram TTS WebSocket fails to connect | Caught; user gets warning message and call halts gracefully |
-| User loses mic permission | Caught at `getUserMedia`; user gets clear error message |
-| MongoDB down | Server fails startup with explicit error |
-| Malformed JSON from Gemini analysis | `JSON.parse` wrapped in try/catch; analysis fails gracefully |
-| Empty transcript (silent call) | Skip analysis with warning log |
-| Same call ID submitted twice | Mongoose `upsert: true` makes it idempotent |
-| Mic input but socket disconnected | `socket.connected` check before emitting |
-| Interruption mid-TTS | AbortController + WebSocket close + audio queue clear |
+Every failure maps to one code in `shared/src/errors.ts`, and the client shows its title, explanation and next step. Provider failures are classified by HTTP status and body:
 
----
+- `LLM_QUOTA`, `LLM_AUTH`, `LLM_MODEL_RETIRED`, `LLM_UNAVAILABLE`
+- `VOICE_QUOTA`, `VOICE_AUTH`, `VOICE_UNAVAILABLE`
+- `RTC_FAILED`
 
-## Free-Tier Cost Profile
+Free-tier failures tell the visitor that this is a free-tier demo.
 
-A 3-call demo (2 min average) uses:
+## HTTP API
 
-| Service | Usage | Cost |
-|---|---|---|
-| Deepgram Nova-2 | ~6 min STT @ $0.0058/min | $0.035 (from $200 credit) |
-| Gemini 2.5 Flash (live agent) | ~6 turns × 200 tokens | $0 (Free Tier) |
-| Gemini 2.5 Flash (analysis + meta) | 3 calls × ~3000 tokens | $0 (Free Tier) |
-| Deepgram Aura | ~1200 chars TTS | from $200 free credit |
-| LiveKit Cloud | ~6 minutes | from 10k/mo free |
-| MongoDB Atlas | ~10MB | well under 512MB free |
-
-**Total cost per demo: ~$0.06** (paid from free signup credits)
-
----
-
-## What's NOT Built (intentional scope limits)
-
-- LiveKit Egress for server-side recording (we record from Socket.IO chunks instead)
-- AudioWorklet (we use deprecated ScriptProcessor for simplicity)
-- Real-time sentiment streaming (sentiment only analyzed post-call)
-- Multi-user calls (one customer per call)
-- Authentication (no users/login — anyone can call)
-- Production deploy config (no Dockerfile, no CI)
-
-These are documented as known limitations in [README.md](./README.md).
+| Method | Path                     | Notes                                                                 |
+| ------ | ------------------------ | --------------------------------------------------------------------- |
+| GET    | `/api/health`            | `{ ok, ready, demoEnabled, version, uptimeSec }`; 503 until Mongo is ready |
+| GET    | `/api/health/deep`       | Bearer `HEALTH_TOKEN`; pings Mongo, LiveKit, Deepgram, Gemini         |
+| GET    | `/api/status`            | models, limits, active prompt version                                 |
+| POST   | `/api/calls`             | needs `x-debrief-session` (uuid); rate-limited                        |
+| GET    | `/api/calls`, `/api/calls/:id` | only the calls of the same browser session                      |
+| GET    | `/api/prompt/versions`   | public version history                                                |
+| POST   | `/api/admin/rollback`    | Bearer `ADMIN_TOKEN`                                                  |
