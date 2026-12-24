@@ -44,7 +44,7 @@ The daily ping needs no setup, and also keeps Atlas awake because the API connec
 
 - **Search index.** The server creates one Atlas vector index, `passage_vectors`, at startup in production and on first need locally. A free cluster allows three search and vector indexes across all databases, so drop the one in `debrief-dev` when local work is done. Without the index, answers use keyword search.
 - **Measure answers** with `server/scripts/eval-docs.ts`; its header shows the command. Set `GEMINI_MODEL` to compare models.
-- **Measure speed:** make caller lines with `server/scripts/make-lines.ts`, then run `server/scripts/call-bot.ts`. Its `--document file.md` option calls a fresh workspace.
+- **Measure speed:** make caller lines with `server/scripts/make-lines.ts`, then run `server/scripts/call-bot.ts`. Its `--document file.md` option calls a fresh workspace. For a deployed site, add `--api` and `--origin`; it counts against the call and workspace limits.
 - **Going back a release is safe.** The first start copies the demo's prompt versions to a new collection and leaves the old one alone.
 
 ## Roll back the agent's prompt

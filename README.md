@@ -39,19 +39,24 @@ Measured on 2026-12-24 with `server/scripts/eval-docs.ts`: the real call session
 
 ### Speed on the live site
 
-This was measured before documents were added. The numbers below come from **18 replies in 4 real calls to the live site** on 2026-12-24. A headless caller (`server/scripts/call-bot.ts`) in India played recorded customer lines over LiveKit to the API on Render in Oregon.
+The numbers below come from **22 replies in 4 real calls to the live site** on 2026-12-25: 2 calls to the NovaTel demo and 2 to a workspace with the long document. A headless caller (`server/scripts/call-bot.ts`) in India played recorded customer lines over LiveKit to the API on Render in Oregon.
 
-| Metric                                                                               | Median  | p90     |
-| ------------------------------------------------------------------------------------ | ------- | ------- |
-| Reply latency, server-measured (end of the caller's last word → first agent audio)   | 1.14 s  | 1.93 s  |
-| · turn detection (Deepgram Flux)                                                     | 0.65 s  | 1.27 s  |
-| · language model first token (Gemini Flash-Lite)                                     | 0.40 s  | 0.54 s  |
-| · speech synthesis first audio (Deepgram Aura-2)                                     | 0.12 s  | 0.13 s  |
-| Reply latency, caller-side (last voiced audio frame sent → agent audio received)     | 2.25 s  | 2.73 s  |
+| Metric                                                                             | Median | p90    |
+| ---------------------------------------------------------------------------------- | ------ | ------ |
+| Reply latency, server-measured (end of the caller's last word → first agent audio) | 0.94 s | 1.35 s |
+| · NovaTel demo (10 replies)                                                        | 1.01 s | 1.36 s |
+| · long document (12 replies)                                                       | 0.94 s | 1.10 s |
+| Turn detection (Deepgram Flux)                                                     | 0.29 s | 0.61 s |
+| Language model first token (Gemini Flash-Lite)                                     | 0.51 s | 0.65 s |
+| Speech synthesis first audio (Deepgram Aura-2)                                     | 0.11 s | 0.12 s |
+| Reply latency, caller-side (last voiced audio frame sent → agent audio received)   | 1.59 s | 2.07 s |
 
 - The parts don't add up to the total because the reply often starts before the turn is confirmed (speculative start).
-- The caller-side figure covers 16 replies. It adds the round trip between India and Oregon, jitter buffering and the bot's silence detection.
-- The slowest reply took 2.0 s on the server.
+- The caller-side figure adds the round trip between India and Oregon, jitter buffering and the bot's silence detection.
+- The slowest reply took 1.38 s on the server. Looking up passages held replies back by 111 ms at p90 and 131 ms at most (12 replies).
+- In the two document calls, all 10 answers were correct and sourced, and the one question the document doesn't answer was declined both times.
+- From the landing page to a sourced spoken answer took 23 s in one automated browser run, with the server awake.
+- The day before, 18 replies in 4 demo calls had a median of 1.14 s and a p90 of 1.93 s.
 - An earlier run on 2026-12-12 against a local server in India had a median of 2.24 s and a p90 of 3.58 s (15 replies).
 - **Learning in practice:** in the 2026-12-12 run, a call on v1 scored 75 for not acknowledging the customer first. The reviewer added one guideline (v2), and all three later calls on v2 passed that criterion.
 

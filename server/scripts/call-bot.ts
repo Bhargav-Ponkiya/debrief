@@ -8,6 +8,7 @@
  *
  * Usage: tsx scripts/call-bot.ts --api http://localhost:3001 --wav dir --lines a,b,c [--barge 2] [--out results.json]
  *        --document file.md [--company "Name"]  calls a new workspace that holds this document, and deletes it afterwards
+ *        --origin https://site  the deployed site that --api belongs to
  *        --record dir  also saves caller.wav, agent.wav (same length, starting when the line opened) and call.json
  */
 import { randomUUID } from 'node:crypto';
@@ -125,11 +126,18 @@ async function openWorkspace(headers: Record<string, string>, file: string): Pro
   }
 }
 
+/** A deployed site vouches for the caller's country, as for any visitor. Locally the bot signs its own with the development key. */
+async function regionToken(sessionId: string): Promise<string> {
+  if (new URL(ORIGIN).hostname === 'localhost') return attestRegion(new Headers({ 'x-vercel-ip-country': 'US', [SESSION_HEADER]: sessionId }), DEV_REGION_KEYS.private).token!;
+  const { token } = (await (await fetch(`${ORIGIN}/api/region`, { headers: { [SESSION_HEADER]: sessionId } })).json()) as { token: string | null };
+  if (!token) throw new Error('the site did not vouch for a country');
+  return token;
+}
+
 async function main() {
   const sessionId = randomUUID();
-  // The web host normally vouches for the country; the bot signs its own with the development key.
-  const { token } = attestRegion(new Headers({ 'x-vercel-ip-country': 'US', [SESSION_HEADER]: sessionId }), process.env.REGION_PRIVATE_KEY ?? DEV_REGION_KEYS.private);
-  const headers: Record<string, string> = { [SESSION_HEADER]: sessionId, [REGION_HEADER]: token!, Origin: ORIGIN };
+  const token = await regionToken(sessionId);
+  const headers: Record<string, string> = { [SESSION_HEADER]: sessionId, [REGION_HEADER]: token, Origin: ORIGIN };
   if (DOCUMENT) headers[WORKSPACE_HEADER] = await openWorkspace(headers, DOCUMENT);
   const res = await fetch(`${API}/api/calls`, { method: 'POST', headers });
   if (!res.ok) throw new Error(`create call failed: ${res.status} ${await res.text()}`);
