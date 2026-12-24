@@ -1,0 +1,9 @@
+dist
+node_modules
+package-lock.json
+audit-screens
+test-results
+playwright-report
+.local
+uploads
+*.md

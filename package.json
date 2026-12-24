@@ -1,17 +1,47 @@
 {
-  "name": "novatek-voice-agent",
-  "version": "1.0.0",
+  "name": "debrief",
+  "version": "2.0.0",
   "private": true,
+  "description": "Debrief — a browser voice agent that reviews every call and improves its own prompt.",
+  "license": "MIT",
+  "author": "Bhargav Ponkiya",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Bhargav-Ponkiya/voice_agent.git"
+  },
+  "engines": {
+    "node": ">=22.12.0 <25"
+  },
   "workspaces": [
+    "shared",
     "server",
     "client"
   ],
   "scripts": {
-    "dev": "concurrently \"npm run dev --workspace=server\" \"npm run dev --workspace=client\"",
-    "build": "npm run build --workspace=server && npm run build --workspace=client",
-    "install:all": "npm install"
+    "dev": "concurrently -n server,client -c blue,magenta \"npm run dev -w server\" \"npm run dev -w client\"",
+    "build": "npm run build -w server && npm run build -w client",
+    "start": "npm run start -w server",
+    "lint": "eslint . --max-warnings=0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "npm run typecheck -w shared && npm run typecheck -w server && npm run typecheck -w client",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "check": "npm run lint && npm run format:check && npm run typecheck && npm run test && npm run build"
   },
   "devDependencies": {
-    "concurrently": "^8.2.1"
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^24.0.0",
+    "concurrently": "^10.1.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
   }
 }
