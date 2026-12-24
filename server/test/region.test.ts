@@ -1,9 +1,12 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { LIVE_COUNTRIES, PAID_ONLY_COUNTRIES, regionVerdict } from '@debrief/shared';
+import { DEV_REGION_KEYS, REGION_PUBLIC_KEY } from '@debrief/shared/region-keys';
 import { GET, attestRegion } from '../../client/api/region';
 import { verifyRegionToken } from '../src/http/region';
 
-const secret = 's'.repeat(32);
+const { private: secret, public: pub } = DEV_REGION_KEYS;
+const stranger = generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64');
 const session = '11111111-2222-4333-8444-555555555555';
 const other = '99999999-2222-4333-8444-555555555555';
 const now = Date.UTC(2026, 11, 24);
@@ -36,18 +39,22 @@ describe('region policy', () => {
 
 describe('region token', () => {
   it('carries the country from the web host to the API', () => {
-    expect(verifyRegionToken(sign('US'), session, secret, now)).toBe('US');
-    expect(verifyRegionToken(sign('DE'), session, secret, now)).toBe('DE');
+    expect(verifyRegionToken(sign('US'), session, pub, now)).toBe('US');
+    expect(verifyRegionToken(sign('DE'), session, pub, now)).toBe('DE');
   });
 
   it('is rejected when forged, altered, expired or issued to another browser', () => {
     const real = sign('DE')!;
     const altered = `${Buffer.from(JSON.stringify({ c: 'US', s: session, e: now + 1000 })).toString('base64url')}.${real.split('.')[1]}`;
-    expect(verifyRegionToken(altered, session, secret, now)).toBeNull();
-    expect(verifyRegionToken(sign('US', session, 'x'.repeat(32)), session, secret, now)).toBeNull();
-    expect(verifyRegionToken(sign('US'), session, secret, now + 11 * 60_000)).toBeNull();
-    expect(verifyRegionToken(sign('US'), other, secret, now)).toBeNull();
-    for (const junk of [undefined, '', '.', 'US', 'a.b', 'a.b.c']) expect(verifyRegionToken(junk, session, secret, now)).toBeNull();
+    expect(verifyRegionToken(altered, session, pub, now)).toBeNull();
+    expect(verifyRegionToken(sign('US', session, stranger), session, pub, now)).toBeNull();
+    expect(verifyRegionToken(sign('US'), session, pub, now + 11 * 60_000)).toBeNull();
+    expect(verifyRegionToken(sign('US'), other, pub, now)).toBeNull();
+    for (const junk of [undefined, '', '.', 'US', 'a.b', 'a.b.c']) expect(verifyRegionToken(junk, session, pub, now)).toBeNull();
+  });
+
+  it('does not accept development tokens with the production key', () => {
+    expect(verifyRegionToken(sign('US'), session, REGION_PUBLIC_KEY, now)).toBeNull();
   });
 
   it('is not issued without a country, a session or a secret', () => {
@@ -57,9 +64,9 @@ describe('region token', () => {
   });
 
   it('is never cached by the web host', () => {
-    process.env.REGION_SECRET = secret;
+    process.env.REGION_PRIVATE_KEY = secret;
     const res = GET(new Request('https://debrief.example/api/region', { headers: { 'x-vercel-ip-country': 'IN', 'x-debrief-session': session } }));
-    delete process.env.REGION_SECRET;
+    delete process.env.REGION_PRIVATE_KEY;
     expect(res.headers.get('cache-control')).toBe('no-store');
   });
 });

@@ -15,8 +15,6 @@ services:
         value: '22.12.0'
       - key: NODE_ENV
         value: production
-      - key: MONGODB_DB_NAME
-        value: debrief
       - key: GEMINI_MODEL
         value: gemini-3.5-flash-lite
       - key: GEMINI_REVIEWER_MODEL
@@ -35,10 +33,6 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
-      - key: REGION_SECRET # the same value as on Vercel
-        sync: false
-      - key: IP_HASH_SALT
-        generateValue: true
       - key: HEALTH_TOKEN
         sync: false
       - key: ADMIN_TOKEN

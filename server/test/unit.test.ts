@@ -33,8 +33,11 @@ describe('config', () => {
       for (const name of ['MONGODB_URI', 'LIVEKIT_URL', 'DEEPGRAM_API_KEY', 'GEMINI_API_KEY', 'CALL_MAX_SECONDS', 'DEMO_ENABLED']) expect(msg).toContain(name);
     }
   });
-  it('requires an IP salt in production', () => {
-    expect(() => loadConfig({ ...baseEnv, NODE_ENV: 'production' })).toThrow(/IP_HASH_SALT/);
+  it('derives a private IP salt when none is set', () => {
+    const salt = (e: object) => loadConfig({ ...baseEnv, ...e }).secrets.ipHashSalt;
+    expect(salt({})).toMatch(/^[0-9a-f]{64}$/);
+    expect(salt({ LIVEKIT_API_SECRET: 'another' })).not.toBe(salt({}));
+    expect(salt({ IP_HASH_SALT: 'mine' })).toBe('mine');
   });
   it('rejects non-origin CLIENT_URL entries', () => {
     expect(() => loadConfig({ ...baseEnv, CLIENT_URL: 'https://a.com/path' })).toThrow(/CLIENT_URL/);

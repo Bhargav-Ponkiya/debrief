@@ -88,11 +88,11 @@ Gemini's free tier may not serve users in the EEA, UK or Switzerland, and no Gem
 
 **How the country is known.** The browser talks to two hosts. Vercel documents a country header for its functions; Render documents none, and anything the browser says about itself can be forged. So Vercel states the country and signs it:
 
-1. `GET /api/region` on the web host (`client/api/region.ts`) reads `x-vercel-ip-country` and returns the country with an HMAC-signed token. The token names the browser session and lasts 10 minutes.
+1. `GET /api/region` on the web host (`client/api/region.ts`) reads `x-vercel-ip-country` and returns the country with a token signed by a private key (Ed25519) that only Vercel holds. The token names the browser session and lasts 10 minutes.
 2. The client sends the token to the API in `x-debrief-region`.
-3. The API checks the signature, expiry and session, then applies the allowlist. `POST /api/calls` answers `451 REGION_RESTRICTED` before any limit is counted, any record is written or any provider is contacted. Plain country headers are ignored.
+3. The API checks the signature with the public key in `shared/src/region-keys.ts`, then the expiry and session, then applies the allowlist. `POST /api/calls` answers `451 REGION_RESTRICTED` before any limit is counted, any record is written or any provider is contacted. Plain country headers are ignored.
 
-A missing token, a wrong secret or a failing function all mean "unknown", so mistakes close the gate rather than open it. A visitor using a VPN is seen where the VPN exits; IP-based location can't do better.
+A missing token, a wrong key or a failing function all mean "unknown", so mistakes close the gate rather than open it. A visitor using a VPN is seen where the VPN exits; IP-based location can't do better.
 
 **What restricted visitors get.** One line saying why, and `/recorded-call`: a real call with its audio, transcript, score and learned guideline, bundled with the client so that it works while the API sleeps. To make a new one, run `server/scripts/make-lines.ts`, `server/scripts/call-bot.ts --record` and `scripts/build-recording.mjs`.
 

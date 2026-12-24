@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { AudioFrame, AudioSource, AudioStream, LocalAudioTrack, Room, RoomEvent, TrackKind, TrackPublishOptions, TrackSource, type RemoteTrack } from '@livekit/rtc-node';
 import { io } from 'socket.io-client';
+import { DEV_REGION_KEYS } from '@debrief/shared/region-keys';
 import { attestRegion } from '../../client/api/region';
 import { REGION_HEADER, SESSION_HEADER, type CallDetailDto, type StartCallResponse } from '@debrief/shared';
 
@@ -90,9 +91,8 @@ const rms = (s: Int16Array) => Math.sqrt(s.reduce((a, v) => a + v * v, 0) / Math
 
 async function main() {
   const sessionId = randomUUID();
-  // The web host normally vouches for the country; the bot signs its own with the server's secret.
-  const secret = process.env.REGION_SECRET ?? 'dev-only-region-secret';
-  const { token } = attestRegion(new Headers({ 'x-vercel-ip-country': 'US', [SESSION_HEADER]: sessionId }), secret);
+  // The web host normally vouches for the country; the bot signs its own with the development key.
+  const { token } = attestRegion(new Headers({ 'x-vercel-ip-country': 'US', [SESSION_HEADER]: sessionId }), process.env.REGION_PRIVATE_KEY ?? DEV_REGION_KEYS.private);
   const res = await fetch(`${API}/api/calls`, { method: 'POST', headers: { [SESSION_HEADER]: sessionId, [REGION_HEADER]: token!, Origin: ORIGIN } });
   if (!res.ok) throw new Error(`create call failed: ${res.status} ${await res.text()}`);
   const call = (await res.json()) as StartCallResponse;

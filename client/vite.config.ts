@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { DEV_REGION_KEYS } from '../shared/src/region-keys';
 import { attestRegion } from './api/region';
 
 const backend = 'http://127.0.0.1:3001';
@@ -18,7 +19,7 @@ function regionInDev(): Plugin {
           if (typeof value === 'string') headers.set(name, value);
         }
         res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify(attestRegion(headers, env.REGION_SECRET || 'dev-only-region-secret')));
+        res.end(JSON.stringify(attestRegion(headers, DEV_REGION_KEYS.private)));
       });
     },
   };

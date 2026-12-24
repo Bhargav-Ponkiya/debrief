@@ -21,7 +21,7 @@ Use `MONGODB_DB_NAME=debrief-dev` locally so that test calls never reach product
 
 Set `CLIENT_URL` on Render to the Vercel origin(s), comma-separated.
 
-Set `REGION_SECRET` to the same random string (32+ characters) on **both** hosts. Without it on Render, the API refuses to start; without it on Vercel, every visitor gets the recorded call.
+Set `REGION_PRIVATE_KEY` on Vercel. It signs the visitor's country, and `shared/src/region-keys.ts` holds its public half. Without it, every visitor gets the recorded call. To replace the key, make a new Ed25519 pair, set the private half (PKCS#8 DER, base64) on Vercel and commit the public half (SPKI DER, base64).
 
 To check the region gate after a deploy, send a forged country: `curl -H "x-vercel-ip-country: DE" https://<app>/api/region` must still answer with your real country. The start of a call from an allowed country, and `/recorded-call` through a European VPN, cover the rest. Locally, set `REGION_DEV_COUNTRY=DE`.
 
@@ -32,7 +32,7 @@ To check the region gate after a deploy, send a forged country: `curl -H "x-verc
 - **Every day:** `GET /api/health` wakes the API.
 - **On Mondays (and on manual runs):** `GET /api/health/deep` also connects to MongoDB Atlas, LiveKit, Deepgram and Gemini. This keeps Atlas from pausing after 30 days with no connections, and the run fails if any provider is broken.
 
-It needs two repository secrets: `API_URL` and `HEALTH_TOKEN`. GitHub disables scheduled workflows after 60 days without repository activity and emails you; re-enable it from the Actions tab.
+The daily ping needs no setup, and also keeps Atlas awake because the API connects to it on start. The weekly provider check runs only if the repository secret `HEALTH_TOKEN` is set, with the same value on Render. GitHub disables scheduled workflows after 60 days without repository activity and emails you; re-enable it from the Actions tab.
 
 ## Kill switch and limits
 
@@ -59,7 +59,7 @@ A rollback creates a new version that copies the target's guidelines, so the his
 | "The voice service is out of free credit" | `VOICE_QUOTA`             | Deepgram credit used up                             | Check the Deepgram console balance |
 | Voice key error | `VOICE_AUTH`              | Deepgram key revoked                                | New key, then update Render |
 | "The audio connection failed" | `RTC_FAILED`              | LiveKit project paused or over its limit, or a network block | LiveKit dashboard |
-| Everyone sees "we couldn’t tell your country" | `REGION_RESTRICTED` (`unknown`) | `REGION_SECRET` missing on Vercel, or different from Render | Set the same value on both, then redeploy both |
+| Everyone sees "we couldn’t tell your country" | `REGION_RESTRICTED` (`unknown`) | `REGION_PRIVATE_KEY` missing on Vercel, or not the pair of the public key in the code | Set it on Vercel, then redeploy |
 | Server waking banner > 2 min | —                        | Render suspended or build failed                    | Render dashboard → Events |
 
 `GET /api/health/deep` (Bearer `HEALTH_TOKEN`) reports which provider fails.

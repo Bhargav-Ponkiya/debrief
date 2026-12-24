@@ -3,6 +3,9 @@
  * listing every missing or malformed variable. Values are never logged.
  */
 
+import { createHmac } from 'node:crypto';
+import { DEV_REGION_KEYS, REGION_PUBLIC_KEY } from '@debrief/shared/region-keys';
+
 export interface Config {
   nodeEnv: 'development' | 'production' | 'test';
   port: number;
@@ -35,7 +38,7 @@ export interface Config {
     cooldownMinutes: number;
   };
   /** Live calls only where the free AI plan may be used (shared/src/region.ts). Turn off only with a paid Gemini plan. */
-  region: { gate: boolean; secret: string };
+  region: { gate: boolean; publicKey: string };
   secrets: { healthToken: string | null; adminToken: string | null; ipHashSalt: string };
   logLevel: 'debug' | 'info' | 'warn' | 'error';
   appVersion: string;
@@ -126,24 +129,21 @@ export function loadConfig(env: Env = process.env): Config {
   const logLevelRaw = r.optional('LOG_LEVEL', isProd ? 'info' : 'debug');
   const logLevel = (['debug', 'info', 'warn', 'error'].includes(logLevelRaw) ? logLevelRaw : 'info') as Config['logLevel'];
 
-  const ipHashSalt = r.optional('IP_HASH_SALT', '');
-  if (isProd && !ipHashSalt) r.problems.push('IP_HASH_SALT is missing — any long random string (used to hash visitor IPs)');
+  const livekitSecret = r.required('LIVEKIT_API_SECRET', 'LiveKit API secret');
+  // Any stable secret works as the salt. Deriving it means one setting fewer to manage.
+  const ipHashSalt = r.optional('IP_HASH_SALT', createHmac('sha256', livekitSecret).update('debrief ip hash salt').digest('hex'));
 
   const regionGate = r.bool('REGION_GATE', true);
-  const regionSecret = r.optional('REGION_SECRET', '');
-  if (isProd && regionGate && regionSecret.length < 32) {
-    r.problems.push('REGION_SECRET is missing or shorter than 32 characters — use the same random string as on the web host');
-  }
 
   const config: Config = {
     nodeEnv,
     port: r.int('PORT', 3001, 1, 65535),
     clientOrigins,
-    mongo: { uri: mongoUri, dbName: env.MONGODB_DB_NAME?.trim() || undefined },
+    mongo: { uri: mongoUri, dbName: env.MONGODB_DB_NAME?.trim() || (isProd ? 'debrief' : 'debrief-dev') },
     livekit: {
       url: livekitUrl,
       apiKey: r.required('LIVEKIT_API_KEY', 'LiveKit API key'),
-      apiSecret: r.required('LIVEKIT_API_SECRET', 'LiveKit API secret'),
+      apiSecret: livekitSecret,
     },
     deepgram: {
       apiKey: r.required('DEEPGRAM_API_KEY', 'Deepgram API key (speech-to-text and text-to-speech)'),
@@ -174,11 +174,11 @@ export function loadConfig(env: Env = process.env): Config {
       maxGuidelineChars: r.int('MAX_GUIDELINE_CHARS', 240, 40, 1000),
       cooldownMinutes: r.int('LEARNING_COOLDOWN_MINUTES', 10, 0, 1440),
     },
-    region: { gate: regionGate, secret: regionSecret || 'dev-only-region-secret' },
+    region: { gate: regionGate, publicKey: isProd ? REGION_PUBLIC_KEY : DEV_REGION_KEYS.public },
     secrets: {
       healthToken: env.HEALTH_TOKEN?.trim() || null,
       adminToken: env.ADMIN_TOKEN?.trim() || null,
-      ipHashSalt: ipHashSalt || 'dev-only-salt',
+      ipHashSalt,
     },
     logLevel,
     appVersion: env.RENDER_GIT_COMMIT?.slice(0, 7) || env.APP_VERSION || 'dev',

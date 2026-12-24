@@ -2,6 +2,7 @@ import type { AddressInfo } from 'node:net';
 import { createServer, type Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { REGION_HEADER, SESSION_HEADER } from '@debrief/shared';
+import { DEV_REGION_KEYS, REGION_PUBLIC_KEY } from '@debrief/shared/region-keys';
 import { attestRegion } from '../../client/api/region';
 import { loadConfig } from '../src/config/env';
 import { MemoryStore } from '../src/db/store';
@@ -23,7 +24,6 @@ const env = {
   CLIENT_URL: 'https://debrief.example',
   CALLS_PER_IP_HOUR: '2',
   ADMIN_TOKEN: 'admin-secret-token',
-  REGION_SECRET: 'region-secret-shared-with-the-web-host',
 };
 
 let server: Server | null = null;
@@ -67,7 +67,7 @@ const session = '11111111-2222-4333-8444-555555555555';
 const other = '99999999-2222-4333-8444-555555555555';
 /** What the web host signs for a visitor from `country`. */
 const from = (country: string, sid = session): Record<string, string> => {
-  const { token } = attestRegion(new Headers({ 'x-vercel-ip-country': country, [SESSION_HEADER]: sid }), env.REGION_SECRET);
+  const { token } = attestRegion(new Headers({ 'x-vercel-ip-country': country, [SESSION_HEADER]: sid }), DEV_REGION_KEYS.private);
   return token ? { [REGION_HEADER]: token } : {};
 };
 const post = (base: string, sid?: string, origin = 'https://debrief.example', region = from('US', sid)) =>
@@ -152,12 +152,10 @@ describe('HTTP API', () => {
     expect((await post(base, session, undefined, from('DE'))).status).toBe(201);
   });
 
-  it('refuses to start in production without a region secret', () => {
-    const prod = { ...env, NODE_ENV: 'production', IP_HASH_SALT: 'salt' };
-    expect(() => loadConfig({ ...prod, REGION_SECRET: '' })).toThrow(/REGION_SECRET/);
-    expect(() => loadConfig({ ...prod, NODE_ENV: '', RENDER: 'true', REGION_SECRET: '' })).toThrow(/REGION_SECRET/);
-    expect(() => loadConfig({ ...prod, NODE_ENV: 'Production' })).toThrow(/NODE_ENV/);
-    expect(() => loadConfig({ ...prod, REGION_SECRET: '', REGION_GATE: 'false' })).not.toThrow();
+  it('uses production defaults on Render, even if NODE_ENV was forgotten', () => {
+    expect(loadConfig({ ...env, RENDER: 'true' })).toMatchObject({ region: { gate: true, publicKey: REGION_PUBLIC_KEY }, mongo: { dbName: 'debrief' } });
+    expect(loadConfig(env)).toMatchObject({ region: { publicKey: DEV_REGION_KEYS.public }, mongo: { dbName: 'debrief-dev' } });
+    expect(() => loadConfig({ ...env, NODE_ENV: 'Production' })).toThrow(/NODE_ENV/);
   });
 
   it('caps concurrent calls', async () => {
