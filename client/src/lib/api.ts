@@ -1,4 +1,5 @@
 import {
+  REGION_HEADER,
   SESSION_HEADER,
   isErrorCode,
   type ApiErrorBody,
@@ -10,6 +11,7 @@ import {
   type StartCallResponse,
   type StatusResponse,
 } from '@debrief/shared';
+import { getRegion } from './region';
 import { getSessionId } from './session';
 
 /** Backend origin. Empty in development, where Vite proxies /api and /socket.io. */
@@ -50,10 +52,16 @@ async function request<T>(path: string, init: RequestInit & { timeoutMs?: number
   throw new ApiError(code, res.status, body.detail, body.retryAfterSec);
 }
 
+/** Headers that let the API check the visitor's country (see lib/region.ts). */
+async function regionHeaders(): Promise<Record<string, string>> {
+  const { token } = await getRegion();
+  return token ? { [REGION_HEADER]: token } : {};
+}
+
 export const api = {
   health: (signal?: AbortSignal) => request<HealthResponse>('/api/health', { signal, timeoutMs: 8000 }),
-  status: () => request<StatusResponse>('/api/status'),
-  startCall: () => request<StartCallResponse>('/api/calls', { method: 'POST' }),
+  status: async () => request<StatusResponse>('/api/status', { headers: await regionHeaders() }),
+  startCall: async () => request<StartCallResponse>('/api/calls', { method: 'POST', headers: await regionHeaders() }),
   myCalls: () => request<CallSummaryDto[]>('/api/calls'),
   call: (id: string) => request<CallDetailDto>(`/api/calls/${encodeURIComponent(id)}`),
   versions: () => request<PromptVersionDto[]>('/api/prompt/versions'),

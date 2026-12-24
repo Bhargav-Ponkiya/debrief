@@ -63,6 +63,26 @@ for (const width of WIDTHS) {
   await page.goto(`${BASE}/history`);
   await page.waitForTimeout(1500);
   await both(page, 'history-with-calls', width);
+  // The same visitor from a country without live calls (see shared/src/region.ts).
+  const away = await browser.newContext({ viewport: { width, height: width < 500 ? 812 : 900 }, reducedMotion: 'reduce', extraHTTPHeaders: { 'x-vercel-ip-country': 'DE' } });
+  const restricted = await away.newPage();
+  await restricted.goto(`${BASE}/`);
+  await restricted.getByRole('link', { name: 'Play a recorded call' }).first().waitFor();
+  await restricted.waitForTimeout(1500);
+  await both(restricted, 'restricted-home', width);
+  await restricted.goto(`${BASE}/recorded-call`);
+  await both(restricted, 'recorded-start', width);
+  await restricted.getByRole('slider').fill('39');
+  await restricted.getByRole('button', { name: 'Play the call' }).click();
+  await restricted.waitForTimeout(2500);
+  await restricted.screenshot({ path: `${OUT}/recorded-playing-${width}-light.png` });
+  await restricted.getByRole('button', { name: 'Pause' }).click();
+  await both(restricted, 'recorded-paused', width);
+  const gap = await restricted.getByRole('group', { name: 'Transcript, scrollable' }).evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+  if (gap > 2) console.log('transcript is not scrolled to its end', gap);
+  await restricted.locator('#review').screenshot({ path: `${OUT}/recorded-review-${width}-light.png` });
+  await away.close();
+
   await ctx.close();
   console.log('captured', width);
 }

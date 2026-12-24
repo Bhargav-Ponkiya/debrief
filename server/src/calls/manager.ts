@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { ServerToClientEvents, StartCallResponse } from '@debrief/shared';
+import type { RegionVerdict, ServerToClientEvents, StartCallResponse } from '@debrief/shared';
 import type { Config } from '../config/env';
 import type { Store } from '../db/store';
 import type { LearningService } from '../learning/service';
@@ -61,8 +61,9 @@ export class CallManager {
   }
 
   /** POST /api/calls: admission control, then a call record and a LiveKit token. */
-  async create(opts: { sessionId: string; ip: string }): Promise<StartCallResponse> {
+  async create(opts: { sessionId: string; ip: string; region: RegionVerdict }): Promise<StartCallResponse> {
     const { demo } = this.config;
+    if (!opts.region.live) throw new AppError('REGION_RESTRICTED', `${opts.region.reason} (${opts.region.country ?? 'no country'})`, 451);
     if (!demo.enabled || this.shuttingDown) throw new AppError('DEMO_PAUSED', demo.pausedReason ?? undefined, 503);
     if (this.activeCount >= demo.maxConcurrentCalls) throw new AppError('CAPACITY_FULL', undefined, 503, 60);
 

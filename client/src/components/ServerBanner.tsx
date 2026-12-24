@@ -1,9 +1,27 @@
-import { AlertTriangle, Loader2, PauseCircle } from 'lucide-react';
+import { REGION_NOTICE } from '@debrief/shared';
+import { AlertTriangle, Globe, Loader2, PauseCircle } from 'lucide-react';
 import { useServer } from '../lib/useServer';
 
-/** Explains cold starts and outages instead of leaving a dead button. */
+/** Explains regions without live calls, cold starts and outages instead of leaving a dead button. */
 export function ServerBanner() {
-  const { phase, wakingFor, status, retry } = useServer();
+  const { phase, wakingFor, status, region, retry } = useServer();
+
+  // The recorded call needs no server, so this visitor never has to wait for one.
+  if (region && region.reason !== 'allowed') {
+    return (
+      <div role="status" className="border-b border-line bg-surface-2">
+        <div className="mx-auto flex max-w-6xl items-start gap-3 px-4 py-2.5 text-sm sm:px-6">
+          <Globe size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <p className="flex-1">{REGION_NOTICE[region.reason]}</p>
+          {region.reason === 'unknown' && (
+            <button type="button" className="btn btn-ghost min-h-8 px-3 text-xs" onClick={retry}>
+              Check again
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
   if (phase === 'ready' || phase === 'checking') return null;
 
   if (phase === 'waking') {

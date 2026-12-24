@@ -8,8 +8,20 @@ const LABEL: Record<AgentState, string> = {
   speaking: 'Speaking',
 };
 
-/** Visual state of the call. Scales with the live audio level of whoever is talking. */
-export function Orb({ state, levels, muted }: { state: AgentState; levels: () => { mic: number; agent: number }; muted: boolean }) {
+/** Visual state of the call. Scales with the live audio level of whoever is talking. `compact` is for playback: smaller on phones, not announced over the audio. */
+export function Orb({
+  state,
+  levels,
+  muted,
+  label,
+  compact = false,
+}: {
+  state: AgentState;
+  label?: string;
+  compact?: boolean;
+  levels: () => { mic: number; agent: number };
+  muted: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -29,7 +41,7 @@ export function Orb({ state, levels, muted }: { state: AgentState; levels: () =>
   const speaking = state === 'speaking';
   return (
     <div className="flex flex-col items-center gap-5">
-      <div ref={ref} className="orb h-40 w-40 sm:h-52 sm:w-52" data-state={state}>
+      <div ref={ref} className={`orb sm:h-52 sm:w-52 ${compact ? 'h-24 w-24' : 'h-40 w-40'}`} data-state={state}>
         <div className="orb-ring" aria-hidden="true" />
         <div
           className="orb-core h-full w-full rounded-full transition-colors duration-300"
@@ -44,8 +56,8 @@ export function Orb({ state, levels, muted }: { state: AgentState; levels: () =>
           aria-hidden="true"
         />
       </div>
-      <p className="text-sm font-medium text-ink-2" aria-live="polite">
-        {muted && state === 'listening' ? 'You’re muted' : LABEL[state]}
+      <p className="text-sm font-medium text-ink-2" aria-live={compact ? 'off' : 'polite'}>
+        {label ? label : muted && state === 'listening' ? 'You’re muted' : LABEL[state]}
       </p>
     </div>
   );

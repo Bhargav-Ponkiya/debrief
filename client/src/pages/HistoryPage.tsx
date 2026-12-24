@@ -63,7 +63,7 @@ function Versions({ versions }: { versions: PromptVersionDto[] }) {
 }
 
 export function HistoryPage() {
-  const { phase } = useServer();
+  const { phase, region } = useServer();
   const [calls, setCalls] = useState<CallSummaryDto[] | null>(null);
   const [versions, setVersions] = useState<PromptVersionDto[] | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
@@ -98,7 +98,9 @@ export function HistoryPage() {
           ) : calls.length === 0 ? (
             <div className="card p-6">
               <p className="font-medium">No calls yet</p>
-              <p className="mt-1 text-sm text-ink-2">Make one and its review will show up here.</p>
+              <p className="mt-1 text-sm text-ink-2">
+                {region && !region.live ? 'Live calls are off in your region, but you can hear a recorded one and read its review.' : 'Make one and its review will show up here.'}
+              </p>
               <div className="mt-4">
                 <StartButton />
               </div>

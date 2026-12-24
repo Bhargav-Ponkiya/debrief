@@ -1,5 +1,6 @@
 import type { CriterionId } from './rubric';
 import type { ApiErrorBody } from './errors';
+import type { RegionVerdict } from './region';
 
 export type Speaker = 'agent' | 'customer';
 
@@ -131,5 +132,7 @@ export interface StatusResponse {
   activeCalls: number;
   maxConcurrentCalls: number;
   promptVersion: number;
+  /** Whether this visitor may make a live call. */
+  region: RegionVerdict;
   models: { stt: string; llm: string; tts: string; reviewer: string };
 }

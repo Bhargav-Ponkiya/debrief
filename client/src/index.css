@@ -171,6 +171,39 @@
   }
 }
 
+/* Seek bar of the recorded call. --pos is the played part. */
+.seek {
+  appearance: none;
+  height: 1.75rem;
+  background: transparent;
+  cursor: pointer;
+}
+.seek::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--ink) var(--pos, 0%), var(--line-strong) var(--pos, 0%));
+}
+.seek::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--ink) var(--pos, 0%), var(--line-strong) var(--pos, 0%));
+}
+.seek::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  border-radius: 999px;
+  background: var(--ink);
+}
+.seek::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ink);
+}
+
 /* The voice orb. Its scale follows the audio level via --level (0–1). */
 .orb {
   --level: 0;

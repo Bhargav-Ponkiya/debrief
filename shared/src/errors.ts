@@ -5,6 +5,7 @@
  */
 export const ERROR_CODES = [
   'DEMO_PAUSED',
+  'REGION_RESTRICTED',
   'RATE_LIMITED',
   'DAILY_LIMIT',
   'CAPACITY_FULL',
@@ -52,6 +53,12 @@ export const ERROR_INFO: Record<ErrorCode, ErrorInfo> = {
     next: 'You can still read how it works below, or check back later.',
     retryable: false,
     freeTier: true,
+  },
+  REGION_RESTRICTED: {
+    title: 'Live calls aren’t available in your region',
+    body: 'The free Google AI plan behind live calls can’t serve every country, including the EEA, UK and Switzerland.',
+    next: 'You can hear a real recorded call and its review instead.',
+    retryable: false,
   },
   RATE_LIMITED: {
     title: 'That’s a lot of calls in a short time',

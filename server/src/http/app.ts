@@ -2,13 +2,14 @@ import { timingSafeEqual } from 'node:crypto';
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
-import { SESSION_HEADER, isUuid, type HealthResponse, type StatusResponse } from '@debrief/shared';
+import { REGION_HEADER, SESSION_HEADER, isUuid, type HealthResponse, type StatusResponse } from '@debrief/shared';
 import type { Config } from '../config/env';
 import type { Store } from '../db/store';
 import type { LearningService } from '../learning/service';
 import type { CallManager, ProviderFactory } from '../calls/manager';
 import { AppError, classifyError } from '../lib/errors';
 import type { Logger } from '../lib/logger';
+import { regionOf } from './region';
 import { toDetail, toSummary, toVersionDto } from './dto';
 
 export interface AppDeps {
@@ -57,7 +58,7 @@ export function createApp(d: AppDeps): express.Express {
   app.use(
     cors({
       origin: (origin, cb) => cb(null, !origin || d.config.clientOrigins.includes(origin)),
-      allowedHeaders: ['Content-Type', 'Authorization', SESSION_HEADER],
+      allowedHeaders: ['Content-Type', 'Authorization', SESSION_HEADER, REGION_HEADER],
       methods: ['GET', 'POST'],
       maxAge: 600,
     }),
@@ -120,7 +121,7 @@ export function createApp(d: AppDeps): express.Express {
 
   app.get(
     '/api/status',
-    asyncRoute(async (_req, res) => {
+    asyncRoute(async (req, res) => {
       const version = d.isReady() ? (await d.learning.current()).version : 0;
       const body: StatusResponse = {
         demoEnabled: d.config.demo.enabled,
@@ -129,6 +130,7 @@ export function createApp(d: AppDeps): express.Express {
         activeCalls: d.calls.activeCount,
         maxConcurrentCalls: d.config.demo.maxConcurrentCalls,
         promptVersion: version,
+        region: regionOf(req, d.config),
         models: { stt: d.config.deepgram.sttModel, llm: d.config.gemini.model, tts: d.config.deepgram.ttsVoice, reviewer: d.config.gemini.reviewerModel },
       };
       res.setHeader('Cache-Control', 'no-store');
@@ -144,7 +146,7 @@ export function createApp(d: AppDeps): express.Express {
     requireReady,
     asyncRoute(async (req, res) => {
       const sessionId = sessionOf(req);
-      const out = await d.calls.create({ sessionId, ip: req.ip ?? 'unknown' });
+      const out = await d.calls.create({ sessionId, ip: req.ip ?? 'unknown', region: regionOf(req, d.config) });
       res.status(201).json(out);
     }),
   );

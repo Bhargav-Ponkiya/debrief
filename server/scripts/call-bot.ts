@@ -7,14 +7,16 @@
  * which includes WebRTC transit both ways but not a browser's playout buffer.
  *
  * Usage: tsx scripts/call-bot.ts --api http://localhost:3001 --wav dir --lines a,b,c [--barge 2] [--out results.json]
+ *        --record dir  also saves caller.wav, agent.wav (same length, starting when the line opened) and call.json
  */
 import { randomUUID } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { AudioFrame, AudioSource, AudioStream, LocalAudioTrack, Room, RoomEvent, TrackKind, TrackPublishOptions, TrackSource, type RemoteTrack } from '@livekit/rtc-node';
 import { io } from 'socket.io-client';
-import { SESSION_HEADER, type StartCallResponse } from '@debrief/shared';
+import { attestRegion } from '../../client/api/region';
+import { REGION_HEADER, SESSION_HEADER, type CallDetailDto, type StartCallResponse } from '@debrief/shared';
 
 const arg = (name: string, fallback?: string) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -26,6 +28,7 @@ const LINES = (arg('lines') ?? '').split(',').filter(Boolean);
 const BARGE_TURN = Number(arg('barge', '0'));
 const MHM_TURN = Number(arg('mhm', '0'));
 const OUT = arg('out');
+const RECORD = arg('record');
 const ORIGIN = arg('origin', 'http://localhost:5173')!;
 
 const RATE = 16000;
@@ -45,11 +48,52 @@ function readWav(file: string): Int16Array {
   throw new Error(`no data chunk in ${file}`);
 }
 
+/** One side of a recorded call: frames are appended back to back, re-anchored to the clock if they drift. */
+class Recorder {
+  private frames: Array<{ at: number; data: Int16Array }> = [];
+  private nextAt = 0;
+
+  push(now: number, data: Int16Array) {
+    const at = this.frames.length && Math.abs(now - this.nextAt) < 250 ? this.nextAt : now;
+    this.frames.push({ at, data: data.slice() });
+    this.nextAt = at + (data.length / RATE) * 1000;
+  }
+
+  render(from: number, to: number): Int16Array {
+    const out = new Int16Array(Math.ceil(((to - from) / 1000) * RATE));
+    for (const f of this.frames) {
+      const start = Math.round(((f.at - from) / 1000) * RATE);
+      for (let i = Math.max(0, -start); i < f.data.length && start + i < out.length; i++) out[start + i] = f.data[i];
+    }
+    return out;
+  }
+}
+
+function writeWav(file: string, pcm: Int16Array) {
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0);
+  h.writeUInt32LE(36 + pcm.byteLength, 4);
+  h.write('WAVEfmt ', 8);
+  h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20);
+  h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(RATE, 24);
+  h.writeUInt32LE(RATE * 2, 28);
+  h.writeUInt16LE(2, 32);
+  h.writeUInt16LE(16, 34);
+  h.write('data', 36);
+  h.writeUInt32LE(pcm.byteLength, 40);
+  writeFileSync(file, Buffer.concat([h, Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength)]));
+}
+
 const rms = (s: Int16Array) => Math.sqrt(s.reduce((a, v) => a + v * v, 0) / Math.max(1, s.length));
 
 async function main() {
   const sessionId = randomUUID();
-  const res = await fetch(`${API}/api/calls`, { method: 'POST', headers: { [SESSION_HEADER]: sessionId, Origin: ORIGIN } });
+  // The web host normally vouches for the country; the bot signs its own with the server's secret.
+  const secret = process.env.REGION_SECRET ?? 'dev-only-region-secret';
+  const { token } = attestRegion(new Headers({ 'x-vercel-ip-country': 'US', [SESSION_HEADER]: sessionId }), secret);
+  const res = await fetch(`${API}/api/calls`, { method: 'POST', headers: { [SESSION_HEADER]: sessionId, [REGION_HEADER]: token!, Origin: ORIGIN } });
   if (!res.ok) throw new Error(`create call failed: ${res.status} ${await res.text()}`);
   const call = (await res.json()) as StartCallResponse;
   log('call created', call.callId, 'prompt v' + call.promptVersion);
@@ -81,6 +125,8 @@ async function main() {
   let agentOnsetAt = 0;
   let lastLoudAt = 0;
   const onsets: number[] = [];
+  const agentRec = new Recorder();
+  const callerRec = new Recorder();
   room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack) => {
     if (track.kind !== TrackKind.KIND_AUDIO) return;
     socket.emit('call:media-ready');
@@ -90,6 +136,7 @@ async function main() {
         const { value, done } = await reader.read();
         if (done) break;
         const now = performance.now();
+        if (RECORD) agentRec.push(now, value.data);
         const loud = rms(value.data) > 300;
         if (loud) {
           lastLoudAt = now;
@@ -123,6 +170,7 @@ async function main() {
         queue = queue.subarray(FRAME);
         if (rms(frame) > 200) lastVoicedSentAt = performance.now();
       } else frame = new Int16Array(FRAME);
+      if (RECORD) callerRec.push(performance.now(), frame);
       await source.captureFrame(new AudioFrame(frame, RATE, 1, FRAME));
       n++;
       const wait = t0 + n * 10 - performance.now();
@@ -201,6 +249,7 @@ async function main() {
     await sleep(400);
   }
 
+  const hungUpAt = performance.now();
   socket.emit('call:hangup');
   log('hung up, waiting for review…');
   const result = await Promise.race([review, sleep(90_000).then(() => null)]);
@@ -208,6 +257,18 @@ async function main() {
   await pump;
   await room.disconnect();
   socket.close();
+
+  if (RECORD) {
+    const res = await fetch(`${API}/api/calls/${call.callId}`, { headers: { [SESSION_HEADER]: sessionId } });
+    const detail = (await res.json()) as CallDetailDto;
+    // The greeting's transcript time is when its first audio left the server; use it to find when the line opened.
+    const lineOpenAt = onsets[0] - (detail.turns[0]?.atMs ?? 0);
+    mkdirSync(RECORD, { recursive: true });
+    writeWav(join(RECORD, 'caller.wav'), callerRec.render(lineOpenAt, hungUpAt));
+    writeWav(join(RECORD, 'agent.wav'), agentRec.render(lineOpenAt, hungUpAt));
+    writeFileSync(join(RECORD, 'call.json'), JSON.stringify(detail, null, 2));
+    log('recorded to', RECORD);
+  }
 
   const summary = { bargeStops, backchannels, callId: call.callId, promptVersion: call.promptVersion, turns, serverMetrics, review: result, onsets: onsets.length };
   console.log(JSON.stringify(summary, null, 2));

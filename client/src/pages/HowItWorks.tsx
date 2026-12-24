@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { Link } from 'react-router';
 import { LEARNING_THRESHOLD, RUBRIC } from '@debrief/shared';
 import { StartButton } from '../components/StartButton';
 import { useServer } from '../lib/useServer';
@@ -122,6 +123,14 @@ export function HowItWorks() {
           <li>It runs on free tiers. The server sleeps when idle (30–60 s to wake), and AI quotas can run out; the app tells you when that happens.</li>
           <li>Calls are capped at three minutes, a few per visitor per hour, with a daily budget for everyone.</li>
           <li>Speech is processed by Deepgram and Google Gemini. Gemini’s free tier may use inputs to improve Google’s products, so please don’t share real personal details.</li>
+          <li>
+            Google allows that free tier only in some countries, and not in the EEA, UK or Switzerland. The server checks the visitor’s country and refuses live calls elsewhere;
+            those visitors get a{' '}
+            <Link to="/recorded-call" className="font-medium text-ink underline underline-offset-4">
+              recorded call
+            </Link>{' '}
+            instead.
+          </li>
           <li>Audio is never stored. Transcripts and reviews are deleted after 30 days.</li>
           <li>A cascaded pipeline is slower than speech-to-speech models; reply times are shown honestly on every call.</li>
         </ul>

@@ -8,7 +8,7 @@ Debrief is a browser voice agent with a feedback loop. A visitor calls "Sarah", 
 shared/   @debrief/shared  — types, socket events, error catalogue, rubric, demo scenarios (TS source)
 server/   @debrief/server  — Express + Socket.IO API; joins each call as a LiveKit participant
 client/   @debrief/client  — React 18 + Vite + Tailwind 4 single-page app
-e2e/      Playwright tests with a fake microphone (e2e/fixtures/caller.wav)
+e2e/      Playwright tests: region gate, and a full call with a fake microphone (e2e/fixtures/caller.wav)
 scripts/  screenshots.mts — captures the UI at 375/768/1440 px, light and dark
 server/scripts/call-bot.ts — headless caller used to measure latency and barge-in
 ```
@@ -82,6 +82,22 @@ All of these are environment-configurable:
 - IPs are stored only as salted hashes
 - call records expire after 30 days (TTL index); audio is never stored
 
+## Region gate
+
+Gemini's free tier may not serve users in the EEA, UK or Switzerland, and no Gemini plan may serve users outside Google's available regions. Live calls are therefore limited to an allowlist of countries (`shared/src/region.ts`). An unknown country counts as not allowed.
+
+**How the country is known.** The browser talks to two hosts. Vercel documents a country header for its functions; Render documents none, and anything the browser says about itself can be forged. So Vercel states the country and signs it:
+
+1. `GET /api/region` on the web host (`client/api/region.ts`) reads `x-vercel-ip-country` and returns the country with an HMAC-signed token. The token names the browser session and lasts 10 minutes.
+2. The client sends the token to the API in `x-debrief-region`.
+3. The API checks the signature, expiry and session, then applies the allowlist. `POST /api/calls` answers `451 REGION_RESTRICTED` before any limit is counted, any record is written or any provider is contacted. Plain country headers are ignored.
+
+A missing token, a wrong secret or a failing function all mean "unknown", so mistakes close the gate rather than open it. A visitor using a VPN is seen where the VPN exits; IP-based location can't do better.
+
+**What restricted visitors get.** One line saying why, and `/recorded-call`: a real call with its audio, transcript, score and learned guideline, bundled with the client so that it works while the API sleeps. To make a new one, run `server/scripts/make-lines.ts`, `server/scripts/call-bot.ts --record` and `scripts/build-recording.mjs`.
+
+`REGION_GATE=false` opens live calls to everyone. Use it only with a paid Gemini plan.
+
 ## Errors
 
 Every failure maps to one code in `shared/src/errors.ts`, and the client shows its title, explanation and next step. Provider failures are classified by HTTP status and body:
@@ -98,8 +114,8 @@ Free-tier failures tell the visitor that this is a free-tier demo.
 | ------ | ------------------------ | --------------------------------------------------------------------- |
 | GET    | `/api/health`            | `{ ok, ready, demoEnabled, version, uptimeSec }`; 503 until Mongo is ready |
 | GET    | `/api/health/deep`       | Bearer `HEALTH_TOKEN`; pings Mongo, LiveKit, Deepgram, Gemini         |
-| GET    | `/api/status`            | models, limits, active prompt version                                 |
-| POST   | `/api/calls`             | needs `x-debrief-session` (uuid); rate-limited                        |
+| GET    | `/api/status`            | models, limits, active prompt version, whether this visitor may call   |
+| POST   | `/api/calls`             | needs `x-debrief-session` (uuid) and `x-debrief-region`; rate-limited |
 | GET    | `/api/calls`, `/api/calls/:id` | only the calls of the same browser session                      |
 | GET    | `/api/prompt/versions`   | public version history                                                |
 | POST   | `/api/admin/rollback`    | Bearer `ADMIN_TOKEN`                                                  |

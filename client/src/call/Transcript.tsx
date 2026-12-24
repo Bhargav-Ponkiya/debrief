@@ -8,15 +8,33 @@ interface Props {
   streaming?: string;
   /** Live view auto-scrolls; the results view doesn't. */
   live?: boolean;
+  /** Label for the customer's side. */
+  customer?: string;
+  /** No screen-reader announcements, for when the words are also being played as audio. */
+  quiet?: boolean;
   className?: string;
 }
 
-function Bubble({ speaker, text, atMs, interrupted, pending }: { speaker: 'agent' | 'customer'; text: string; atMs?: number; interrupted?: boolean; pending?: boolean }) {
+function Bubble({
+  speaker,
+  name,
+  text,
+  atMs,
+  interrupted,
+  pending,
+}: {
+  speaker: 'agent' | 'customer';
+  name: string;
+  text: string;
+  atMs?: number;
+  interrupted?: boolean;
+  pending?: boolean;
+}) {
   const agent = speaker === 'agent';
   return (
     <li className={`flex flex-col gap-1 ${agent ? 'items-start' : 'items-end'}`}>
       <span className="flex items-center gap-2 text-xs text-ink-3">
-        <span className="font-medium text-ink-2">{agent ? 'Sarah · agent' : 'You'}</span>
+        <span className="font-medium text-ink-2">{agent ? 'Sarah · agent' : name}</span>
         {atMs !== undefined && <span className="tabular font-mono">{formatClock(atMs / 1000)}</span>}
         {interrupted && <span className="chip px-1.5 py-0 text-[0.68rem]">cut off</span>}
       </span>
@@ -31,7 +49,7 @@ function Bubble({ speaker, text, atMs, interrupted, pending }: { speaker: 'agent
   );
 }
 
-export function Transcript({ turns, partial, streaming, live, className = '' }: Props) {
+export function Transcript({ turns, partial, streaming, live, customer = 'You', quiet, className = '' }: Props) {
   const endRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (live) endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
@@ -41,14 +59,14 @@ export function Transcript({ turns, partial, streaming, live, className = '' }: 
     <div className={className}>
       <ol className="space-y-4" aria-label="Transcript">
         {turns.map((t) => (
-          <Bubble key={t.index} speaker={t.speaker} text={t.text} atMs={t.atMs} interrupted={t.interrupted} />
+          <Bubble key={t.index} speaker={t.speaker} name={customer} text={t.text} atMs={t.atMs} interrupted={t.interrupted} />
         ))}
-        {streaming ? <Bubble speaker="agent" text={streaming} pending /> : null}
-        {partial ? <Bubble speaker="customer" text={partial} pending /> : null}
+        {streaming ? <Bubble speaker="agent" name={customer} text={streaming} pending /> : null}
+        {partial ? <Bubble speaker="customer" name={customer} text={partial} pending /> : null}
       </ol>
       {/* Screen readers hear committed turns only, not every partial word. */}
       <div className="sr-only" aria-live="polite">
-        {turns.length ? `${turns[turns.length - 1].speaker === 'agent' ? 'Agent' : 'You'}: ${turns[turns.length - 1].text}` : ''}
+        {turns.length && !quiet ? `${turns[turns.length - 1].speaker === 'agent' ? 'Agent' : customer}: ${turns[turns.length - 1].text}` : ''}
       </div>
       <div ref={endRef} />
     </div>

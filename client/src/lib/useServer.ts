@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import type { StatusResponse } from '@debrief/shared';
+import { regionVerdict, type RegionVerdict, type StatusResponse } from '@debrief/shared';
 import { api } from './api';
+import { getRegion } from './region';
 
 export type ServerPhase = 'checking' | 'waking' | 'ready' | 'paused' | 'down';
 
@@ -9,6 +10,8 @@ export interface ServerState {
   /** Seconds spent waiting for a cold start. */
   wakingFor: number;
   status: StatusResponse | null;
+  /** Whether this visitor may call. The API decides; until it is awake, the same rule runs here. Null while unknown. */
+  region: RegionVerdict | null;
   retry: () => void;
 }
 
@@ -20,6 +23,7 @@ export function useServerState(): ServerState {
   const [phase, setPhase] = useState<ServerPhase>('checking');
   const [wakingFor, setWakingFor] = useState(0);
   const [status, setStatus] = useState<StatusResponse | null>(null);
+  const [hostRegion, setHostRegion] = useState<RegionVerdict | null>(null);
   const [attempt, setAttempt] = useState(0);
   const started = useRef(0);
 
@@ -28,6 +32,8 @@ export function useServerState(): ServerState {
     started.current = Date.now();
     const slow = setTimeout(() => !cancelled && setPhase((p) => (p === 'checking' ? 'waking' : p)), SLOW_AFTER_MS);
     const ticker = setInterval(() => setWakingFor(Math.round((Date.now() - started.current) / 1000)), 1000);
+
+    void getRegion().then((r) => !cancelled && setHostRegion(regionVerdict(r.country)));
 
     const poll = async () => {
       while (!cancelled) {
@@ -64,10 +70,12 @@ export function useServerState(): ServerState {
 
   const retry = () => {
     setPhase('checking');
+    setStatus(null);
+    setHostRegion(null);
     setWakingFor(0);
     setAttempt((a) => a + 1);
   };
-  return { phase, wakingFor, status, retry };
+  return { phase, wakingFor, status, region: status?.region ?? hostRegion, retry };
 }
 
 export const ServerContext = createContext<ServerState | null>(null);

@@ -1,11 +1,31 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { attestRegion } from './api/region';
 
 const backend = 'http://127.0.0.1:3001';
 
+/** Serves the Vercel Function in client/api/region.ts during development. Pretend to be elsewhere with REGION_DEV_COUNTRY=DE. */
+function regionInDev(): Plugin {
+  const env = loadEnv('development', '..', 'REGION_');
+  return {
+    name: 'region-in-dev',
+    configureServer(server) {
+      server.middlewares.use('/api/region', (req, res) => {
+        const headers = new Headers({ 'x-vercel-ip-country': env.REGION_DEV_COUNTRY || 'US' });
+        for (const name of ['x-vercel-ip-country', 'x-debrief-session']) {
+          const value = req.headers[name];
+          if (typeof value === 'string') headers.set(name, value);
+        }
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify(attestRegion(headers, env.REGION_SECRET || 'dev-only-region-secret')));
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), regionInDev()],
   server: {
     port: 5173,
     // In development the API and Socket.IO are proxied, so VITE_API_URL can stay empty.

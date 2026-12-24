@@ -34,6 +34,8 @@ export interface Config {
     maxGuidelineChars: number;
     cooldownMinutes: number;
   };
+  /** Live calls only where the free AI plan may be used (shared/src/region.ts). Turn off only with a paid Gemini plan. */
+  region: { gate: boolean; secret: string };
   secrets: { healthToken: string | null; adminToken: string | null; ipHashSalt: string };
   logLevel: 'debug' | 'info' | 'warn' | 'error';
   appVersion: string;
@@ -102,7 +104,9 @@ export function loadConfig(env: Env = process.env): Config {
   const r = new EnvReader(env);
   const nodeEnvRaw = r.optional('NODE_ENV', 'development');
   const nodeEnv = (['development', 'production', 'test'].includes(nodeEnvRaw) ? nodeEnvRaw : 'development') as Config['nodeEnv'];
-  const isProd = nodeEnv === 'production';
+  if (nodeEnv !== nodeEnvRaw) r.problems.push('NODE_ENV must be development, production or test');
+  // Render sets RENDER itself, so a forgotten NODE_ENV can't bring the development defaults to a public server.
+  const isProd = nodeEnv === 'production' || Boolean(env.RENDER);
 
   const clientOrigins = r
     .optional('CLIENT_URL', 'http://localhost:5173')
@@ -124,6 +128,12 @@ export function loadConfig(env: Env = process.env): Config {
 
   const ipHashSalt = r.optional('IP_HASH_SALT', '');
   if (isProd && !ipHashSalt) r.problems.push('IP_HASH_SALT is missing — any long random string (used to hash visitor IPs)');
+
+  const regionGate = r.bool('REGION_GATE', true);
+  const regionSecret = r.optional('REGION_SECRET', '');
+  if (isProd && regionGate && regionSecret.length < 32) {
+    r.problems.push('REGION_SECRET is missing or shorter than 32 characters — use the same random string as on the web host');
+  }
 
   const config: Config = {
     nodeEnv,
@@ -164,6 +174,7 @@ export function loadConfig(env: Env = process.env): Config {
       maxGuidelineChars: r.int('MAX_GUIDELINE_CHARS', 240, 40, 1000),
       cooldownMinutes: r.int('LEARNING_COOLDOWN_MINUTES', 10, 0, 1440),
     },
+    region: { gate: regionGate, secret: regionSecret || 'dev-only-region-secret' },
     secrets: {
       healthToken: env.HEALTH_TOKEN?.trim() || null,
       adminToken: env.ADMIN_TOKEN?.trim() || null,

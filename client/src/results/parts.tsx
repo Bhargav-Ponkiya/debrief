@@ -74,7 +74,7 @@ export function Criteria({ card }: { card: Scorecard }) {
   );
 }
 
-export function Learning({ outcome }: { outcome: LearningOutcome | null }) {
+export function Learning({ outcome, recorded = false }: { outcome: LearningOutcome | null; recorded?: boolean }) {
   if (!outcome) return null;
   if (outcome.kind === 'skipped') {
     return (
@@ -100,7 +100,7 @@ export function Learning({ outcome }: { outcome: LearningOutcome | null }) {
       <p className="font-medium">
         The agent learned from this call: v{outcome.fromVersion} → v{outcome.toVersion}
       </p>
-      <p className="mt-1 text-sm text-ink-2">Every caller from now on gets this guideline.</p>
+      <p className="mt-1 text-sm text-ink-2">{recorded ? 'From the next call on, the agent follows this guideline.' : 'Every caller from now on gets this guideline.'}</p>
       <div className="mt-3 overflow-hidden rounded-xl border border-line font-mono text-[0.82rem] leading-relaxed" aria-label="Guideline change">
         {change.removed && (
           <p className="flex gap-2 bg-fail-bg px-3 py-2 text-ink">
@@ -116,14 +116,16 @@ export function Learning({ outcome }: { outcome: LearningOutcome | null }) {
         )}
       </div>
       {change.added?.rationale && <p className="mt-2 text-sm text-ink-3">Why: {change.added.rationale}</p>}
-      <Link to="/history#evolution" className="mt-3 inline-block text-sm font-medium underline underline-offset-4">
-        See the full version history
-      </Link>
+      {!recorded && (
+        <Link to="/history#evolution" className="mt-3 inline-block text-sm font-medium underline underline-offset-4">
+          See the full version history
+        </Link>
+      )}
     </div>
   );
 }
 
-export function Latency({ metrics }: { metrics: TurnMetrics[] }) {
+export function Latency({ metrics, recorded = false }: { metrics: TurnMetrics[]; recorded?: boolean }) {
   if (!metrics.length) return <p className="text-sm text-ink-3">No replies were measured on this call.</p>;
   const totals = metrics.map((m) => m.totalMs);
   const max = Math.max(...totals, 1);
@@ -169,7 +171,8 @@ export function Latency({ metrics }: { metrics: TurnMetrics[] }) {
         ))}
       </p>
       <p className="mt-2 text-xs text-ink-3">
-        Measured on the server, from the end of your last word to the first audio of the reply. Network time to and from your browser is not included.
+        Measured on the server, from the end of {recorded ? 'the caller’s' : 'your'} last word to the first audio of the reply. Network time to and from{' '}
+        {recorded ? 'the caller' : 'your browser'} is not included.
       </p>
     </div>
   );

@@ -2,7 +2,7 @@
 # Secrets use `sync: false`: Render asks for them when the Blueprint is created.
 services:
   - type: web
-    name: debrief-api
+    name: novatel-voice-agent-backend # the existing service; a new name would create a second one
     runtime: node
     plan: free
     region: oregon
@@ -34,6 +34,8 @@ services:
       - key: DEEPGRAM_API_KEY
         sync: false
       - key: GEMINI_API_KEY
+        sync: false
+      - key: REGION_SECRET # the same value as on Vercel
         sync: false
       - key: IP_HASH_SALT
         generateValue: true

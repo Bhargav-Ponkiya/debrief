@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Gauge, Loader2, Mic, MicOff, PhoneOff, Volume2 } from 'lucide-react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { SCENARIOS, median } from '@debrief/shared';
 import { useCall } from '../call/useCall';
 import { Orb } from '../call/Orb';
@@ -24,6 +24,7 @@ function Primer({ onStart, disabled }: { onStart: () => void; disabled: boolean 
           <li>• Headphones give the best experience; speakers work too.</li>
           <li>• Interrupt any time. She’ll stop and listen.</li>
           <li>• Speech is processed by Deepgram and Google Gemini, so please don’t share real personal details.</li>
+          <li>• For visitors aged 18 and over, as Google’s terms require.</li>
         </ul>
         <button type="button" className="btn btn-primary mt-6 w-full sm:w-auto" onClick={onStart} disabled={disabled} autoFocus>
           <Mic size={16} aria-hidden="true" /> Allow microphone and call
@@ -81,7 +82,7 @@ function Countdown({ since, max }: { since: number | null; max: number }) {
 export function CallPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const { phase } = useServer();
+  const { phase, region } = useServer();
   const { state, start, hangup, toggleMute, unlockAudio, reset, levels } = useCall();
   const { stage, error, metrics } = state;
 
@@ -94,10 +95,12 @@ export function CallPage() {
     document.title = stage === 'live' ? '● On a call · Debrief' : 'Call · Debrief';
   }, [stage]);
 
+  if (region && !region.live && (stage === 'idle' || error?.code === 'REGION_RESTRICTED')) return <Navigate to="/recorded-call" replace />;
+
   if (stage === 'idle') {
     return (
       <div className="px-4 py-12 sm:py-20">
-        <Primer onStart={() => void start()} disabled={phase !== 'ready'} />
+        <Primer onStart={() => void start()} disabled={phase !== 'ready' || !region} />
         {phase !== 'ready' && <p className="mt-4 text-center text-sm text-ink-3">The button unlocks once the server is awake.</p>}
       </div>
     );
@@ -115,6 +118,11 @@ export function CallPage() {
           }}
         />
         <div className="mt-4 text-center">
+          {error.code === 'REGION_RESTRICTED' && (
+            <Link to="/recorded-call" className="btn btn-primary mb-4">
+              Play a recorded call
+            </Link>
+          )}
           <Link to="/" className="text-sm font-medium text-ink-2 underline underline-offset-4">
             Back to home
           </Link>

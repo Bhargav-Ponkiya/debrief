@@ -6,6 +6,7 @@ import { ServerContext, useServerState } from './lib/useServer';
 
 // The call screen pulls in WebRTC code; load it only when needed.
 const CallPage = lazy(() => import('./pages/CallPage').then((m) => ({ default: m.CallPage })));
+const RecordedCallPage = lazy(() => import('./pages/RecordedCallPage').then((m) => ({ default: m.RecordedCallPage })));
 const ResultPage = lazy(() => import('./pages/ResultPage').then((m) => ({ default: m.ResultPage })));
 const HistoryPage = lazy(() => import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage })));
 const HowItWorks = lazy(() => import('./pages/HowItWorks').then((m) => ({ default: m.HowItWorks })));
@@ -44,6 +45,7 @@ export function App() {
           <Route element={<Layout />}>
             <Route index element={<Home />} />
             <Route path="call" element={<CallPage />} />
+            <Route path="recorded-call" element={<RecordedCallPage />} />
             <Route path="calls/:callId" element={<ResultPage />} />
             <Route path="history" element={<HistoryPage />} />
             <Route path="how-it-works" element={<HowItWorks />} />

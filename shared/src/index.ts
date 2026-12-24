@@ -3,6 +3,7 @@ export * from './rubric';
 export * from './scenarios';
 export * from './types';
 export * from './events';
+export * from './region';
 
 export const SESSION_HEADER = 'x-debrief-session';
 

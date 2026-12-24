@@ -5,7 +5,7 @@
 # GitHub disables scheduled workflows after 60 days without repository activity and emails
 # the owner; re-enable it from the Actions tab (one click) when that happens.
 #
-# Repository settings needed: secret API_URL (e.g. https://debrief-api.onrender.com)
+# Repository settings needed: secret API_URL (e.g. https://novatel-voice-agent-backend.onrender.com)
 # and secret HEALTH_TOKEN (same value as on Render).
 name: Keep alive
 on:
