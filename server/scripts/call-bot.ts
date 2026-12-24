@@ -1,0 +1,221 @@
+/**
+ * Headless caller for end-to-end tests and latency measurement.
+ *
+ * Joins a real call as the customer over LiveKit, plays 16 kHz mono WAV lines in real time
+ * (with continuous silence between them, like a real microphone), and measures
+ *   perceived latency = last voiced audio frame sent → first agent audio frame received,
+ * which includes WebRTC transit both ways but not a browser's playout buffer.
+ *
+ * Usage: tsx scripts/call-bot.ts --api http://localhost:3001 --wav dir --lines a,b,c [--barge 2] [--out results.json]
+ */
+import { randomUUID } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { AudioFrame, AudioSource, AudioStream, LocalAudioTrack, Room, RoomEvent, TrackKind, TrackPublishOptions, TrackSource, type RemoteTrack } from '@livekit/rtc-node';
+import { io } from 'socket.io-client';
+import { SESSION_HEADER, type StartCallResponse } from '@debrief/shared';
+
+const arg = (name: string, fallback?: string) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > 0 ? process.argv[i + 1] : fallback;
+};
+const API = arg('api', 'http://localhost:3001')!;
+const WAV_DIR = arg('wav')!;
+const LINES = (arg('lines') ?? '').split(',').filter(Boolean);
+const BARGE_TURN = Number(arg('barge', '0'));
+const MHM_TURN = Number(arg('mhm', '0'));
+const OUT = arg('out');
+const ORIGIN = arg('origin', 'http://localhost:5173')!;
+
+const RATE = 16000;
+const FRAME = RATE / 100; // 10 ms
+const log = (...a: unknown[]) => console.log(`[${(performance.now() / 1000).toFixed(2)}]`, ...a);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function readWav(file: string): Int16Array {
+  const buf = readFileSync(file);
+  let off = 12;
+  while (off < buf.length) {
+    const id = buf.toString('ascii', off, off + 4);
+    const size = buf.readUInt32LE(off + 4);
+    if (id === 'data') return new Int16Array(buf.buffer.slice(buf.byteOffset + off + 8, buf.byteOffset + off + 8 + size));
+    off += 8 + size;
+  }
+  throw new Error(`no data chunk in ${file}`);
+}
+
+const rms = (s: Int16Array) => Math.sqrt(s.reduce((a, v) => a + v * v, 0) / Math.max(1, s.length));
+
+async function main() {
+  const sessionId = randomUUID();
+  const res = await fetch(`${API}/api/calls`, { method: 'POST', headers: { [SESSION_HEADER]: sessionId, Origin: ORIGIN } });
+  if (!res.ok) throw new Error(`create call failed: ${res.status} ${await res.text()}`);
+  const call = (await res.json()) as StartCallResponse;
+  log('call created', call.callId, 'prompt v' + call.promptVersion);
+
+  const events: Array<{ t: number; e: string; p?: unknown }> = [];
+  const serverMetrics: unknown[] = [];
+  let reviewDone: ((v: unknown) => void) | null = null;
+  const review = new Promise((r) => (reviewDone = r));
+
+  const socket = io(API, { auth: { sessionId }, transports: ['websocket'], extraHeaders: { Origin: ORIGIN } });
+  socket.onAny((e: string, p: unknown) => {
+    events.push({ t: performance.now(), e, p });
+    if (e === 'transcript:turn') log('TURN', JSON.stringify(p));
+    if (e === 'turn:metrics') serverMetrics.push(p);
+    if (e === 'call:error' || e === 'call:ended' || e === 'review:started') log(e, JSON.stringify(p));
+    if (e === 'review:done') reviewDone?.(p);
+  });
+  await new Promise<void>((resolve, reject) => {
+    socket.on('connect', () => resolve());
+    socket.on('connect_error', reject);
+  });
+  const ack = await socket.emitWithAck('call:join', { callId: call.callId });
+  if (!ack.ok) throw new Error(`join failed: ${JSON.stringify(ack)}`);
+
+  // ── LiveKit as the customer ──
+  const room = new Room();
+  const source = new AudioSource(RATE, 1, 200);
+  let agentOn = false;
+  let agentOnsetAt = 0;
+  let lastLoudAt = 0;
+  const onsets: number[] = [];
+  room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack) => {
+    if (track.kind !== TrackKind.KIND_AUDIO) return;
+    socket.emit('call:media-ready');
+    const reader = new AudioStream(track, { sampleRate: RATE, numChannels: 1 }).getReader();
+    void (async () => {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const now = performance.now();
+        const loud = rms(value.data) > 300;
+        if (loud) {
+          lastLoudAt = now;
+          if (!agentOn) {
+            agentOn = true;
+            agentOnsetAt = now;
+            onsets.push(now);
+          }
+        } else if (agentOn && now - lastLoudAt > 700) agentOn = false;
+      }
+    })();
+  });
+  await room.connect(call.livekitUrl, call.token, { autoSubscribe: true, dynacast: false });
+  const track = LocalAudioTrack.createAudioTrack('mic', source);
+  const opts = new TrackPublishOptions();
+  opts.source = TrackSource.SOURCE_MICROPHONE;
+  await room.localParticipant!.publishTrack(track, opts);
+
+  // ── Real-time microphone pump: queued speech, otherwise silence ──
+  let queue: Int16Array = new Int16Array(0);
+  let lastVoicedSentAt = 0;
+  let pumping = true;
+  const pump = (async () => {
+    const t0 = performance.now();
+    let n = 0;
+    while (pumping) {
+      let frame: Int16Array;
+      if (queue.length) {
+        frame = new Int16Array(FRAME);
+        frame.set(queue.subarray(0, FRAME));
+        queue = queue.subarray(FRAME);
+        if (rms(frame) > 200) lastVoicedSentAt = performance.now();
+      } else frame = new Int16Array(FRAME);
+      await source.captureFrame(new AudioFrame(frame, RATE, 1, FRAME));
+      n++;
+      const wait = t0 + n * 10 - performance.now();
+      if (wait > 0) await sleep(wait);
+    }
+  })();
+
+  const waitAgentDone = async (timeoutMs = 20000) => {
+    const start = performance.now();
+    while (performance.now() - start < timeoutMs) {
+      if (!agentOn && lastLoudAt > 0 && performance.now() - lastLoudAt > 900) return;
+      await sleep(50);
+    }
+  };
+  const waitOnsetAfter = async (t: number, timeoutMs = 10000) => {
+    const start = performance.now();
+    while (performance.now() - start < timeoutMs) {
+      if (agentOnsetAt > t) return agentOnsetAt;
+      await sleep(10);
+    }
+    return null;
+  };
+  const say = async (name: string) => {
+    const pcm = readWav(join(WAV_DIR, `${name}.wav`));
+    queue = pcm;
+    log('SAY', name, `${(pcm.length / RATE).toFixed(1)}s`);
+    while (queue.length) await sleep(10);
+    return lastVoicedSentAt;
+  };
+
+  const bargeStops: Array<number | null> = [];
+  const backchannels: boolean[] = [];
+  const turns: Array<{ line: string; perceivedMs: number | null; bargeIn?: boolean }> = [];
+  await waitOnsetAfter(0, 15000);
+  log('greeting heard');
+  await waitAgentDone();
+
+  for (let i = 0; i < LINES.length; i++) {
+    const spokeEnd = await say(LINES[i]);
+    const onset = await waitOnsetAfter(spokeEnd);
+    const perceivedMs = onset ? Math.round(onset - spokeEnd) : null;
+    turns.push({ line: LINES[i], perceivedMs });
+    log('PERCEIVED', LINES[i], perceivedMs, 'ms');
+    if (MHM_TURN === i + 1 && onset) {
+      await sleep(1500);
+      const t = performance.now();
+      log('BACKCHANNEL "mm-hmm" while agent speaking');
+      await say('mhm');
+      // The agent should keep (or resume) talking rather than treat it as a new turn.
+      await sleep(2500);
+      const resumed = lastLoudAt > t + 800;
+      backchannels.push(resumed);
+      log('agent kept talking after mm-hmm:', resumed);
+    }
+    if (BARGE_TURN === i + 1 && onset) {
+      await sleep(1200);
+      // Measure from the first voiced sample of the clip, not from its leading silence.
+      const clip = readWav(join(WAV_DIR, 'bargein.wav'));
+      let lead = 0;
+      while (lead + FRAME <= clip.length && rms(clip.subarray(lead, lead + FRAME)) <= 200) lead += FRAME;
+      const bargeStart = performance.now() + (lead / RATE) * 1000;
+      log('BARGE-IN while agent speaking');
+      const bargeEnd = say('bargein');
+      // The agent has stopped once no loud frame arrives for 400 ms; report when its last loud frame came.
+      while (performance.now() - bargeStart < 5000 && performance.now() - lastLoudAt < 400) await sleep(10);
+      const stoppedAt = performance.now() - lastLoudAt >= 400 ? lastLoudAt : null;
+      const stopMs = stoppedAt === null ? null : Math.max(0, Math.round(stoppedAt - bargeStart));
+      bargeStops.push(stopMs);
+      log('agent audio stopped', stopMs, 'ms after barge-in speech started');
+      const end = await bargeEnd;
+      const onset2 = await waitOnsetAfter(end);
+      turns.push({ line: 'bargein', perceivedMs: onset2 ? Math.round(onset2 - end) : null, bargeIn: true });
+      log('PERCEIVED bargein', onset2 ? Math.round(onset2 - end) : null, 'ms');
+    }
+    await waitAgentDone();
+    await sleep(400);
+  }
+
+  socket.emit('call:hangup');
+  log('hung up, waiting for review…');
+  const result = await Promise.race([review, sleep(90_000).then(() => null)]);
+  pumping = false;
+  await pump;
+  await room.disconnect();
+  socket.close();
+
+  const summary = { bargeStops, backchannels, callId: call.callId, promptVersion: call.promptVersion, turns, serverMetrics, review: result, onsets: onsets.length };
+  console.log(JSON.stringify(summary, null, 2));
+  if (OUT) writeFileSync(OUT, JSON.stringify(summary, null, 2));
+  process.exit(0);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
