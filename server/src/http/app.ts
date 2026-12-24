@@ -261,8 +261,9 @@ export function createApp(d: AppDeps): express.Express {
     asyncRoute(async (req, res) => {
       const ws = await ownWorkspace(req);
       const body = (req.body ?? {}) as { callId?: unknown; question?: unknown; contact?: unknown };
-      const question = cleanText(String(body.question ?? '')).slice(0, 500);
-      const contact = cleanText(String(body.contact ?? '')).slice(0, 120) || null;
+      const text = (v: unknown) => (typeof v === 'string' ? cleanText(v) : '');
+      const question = text(body.question).slice(0, 500);
+      const contact = text(body.contact).slice(0, 120) || null;
       if (question.length < 3) throw new AppError('INVALID_REQUEST', 'a question is required', 400);
       if ((await d.store.listMessages(ws.workspaceId, 100)).length >= 100) throw new AppError('RATE_LIMITED', 'message inbox is full', 429);
       const callId = isUuid(body.callId) && (await d.store.getCall(ws.workspaceId, body.callId)) ? body.callId : null;

@@ -1,7 +1,7 @@
 import { createServer, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryStore } from '../src/db/store';
 import { chunkSections } from '../src/documents/chunk';
 import { cleanText, detectKind, extractFile, htmlSections, markdownSections } from '../src/documents/extract';
@@ -194,6 +194,25 @@ describe('DocumentService', () => {
     await service.idle();
     expect((await store.listDocuments('w'))[0].status).toBe('ready');
     expect((await store.getWorkspace('w'))?.vectors).toBe('unavailable');
+  });
+  it('does not let one workspace hold up another', async () => {
+    const { store, embeddings, service } = await setup();
+    await store.createWorkspace({ workspaceId: 'other', name: 'O', keyHash: '', ipHash: '', createdAt: new Date(), expiresAt: new Date(Date.now() + 1e6), vectors: 'none' });
+    let release = () => {};
+    embeddings.embedPassages = () => new Promise((_, fail) => (release = () => fail(new ProviderError('gemini', 400, 'stop'))));
+    await service.addFile('w', 'slow.txt', long('warranty'));
+    await service.addFile('other', 'quick.txt', Buffer.from('The shop opens at nine in the morning.'));
+    await vi.waitFor(async () => expect((await store.listDocuments('other'))[0].status).toBe('ready'));
+    expect((await store.listDocuments('w'))[0].status).toBe('processing');
+    release();
+    await service.idle();
+  });
+  it('keeps to the limit when many files arrive at once, and still reads the ones it took', async () => {
+    const { store, service } = await setup();
+    const results = await Promise.allSettled(Array.from({ length: 14 }, (_, i) => service.addFile('w', `${i}.txt`, Buffer.from(`Rule number ${i} is explained in this file.`))));
+    await service.idle();
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(10);
+    expect((await store.listDocuments('w')).map((d) => d.status)).toEqual(Array(10).fill('ready'));
   });
   it('names a web page by its title and explains failures', async () => {
     const { store, service } = await setup();

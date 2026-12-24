@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEMO_WORKSPACE_ID, type Guideline, type Scorecard, type TranscriptTurn } from '@debrief/shared';
 import { applyProposal, copiesCustomer, renderTranscript, sanitizeCustomerText, shouldRollback } from '../src/learning/guidelines';
 import { assembleReview, measuredCriteria } from '../src/learning/reviewer';
+import { WorkspaceService } from '../src/workspaces/service';
 import { LearningService } from '../src/learning/service';
 import { MemoryStore } from '../src/db/store';
 import { logger } from '../src/lib/logger';
@@ -214,5 +215,19 @@ describe('LearningService (global, guarded)', () => {
     const v = await svc.manualRollback(WS, 1);
     expect(v.version).toBe(3);
     expect((await store.listVersions(WS, 10)).map((x) => x.version)).toEqual([3, 2, 1]);
+  });
+});
+
+describe('limits under simultaneous requests', () => {
+  it('counts workspaces created at the same moment, and writes nothing for a deleted one', async () => {
+    const store = new MemoryStore();
+    const learning = new LearningService(store, { enabled: true, maxGuidelines: 6, maxGuidelineChars: 200, cooldownMinutes: 0 }, logger);
+    const workspaces = new WorkspaceService(store, learning, { perIpDay: 5, max: 150 }, logger);
+    const made = await Promise.allSettled(Array.from({ length: 12 }, () => workspaces.create('Fern and Sons', 'ip')));
+    expect(made.filter((r) => r.status === 'fulfilled')).toHaveLength(5);
+
+    const gone = '7b0c8a52-63a8-4a55-9d0e-0a4e2f1c9b11';
+    await expect(learning.current(gone)).rejects.toMatchObject({ code: 'WORKSPACE_NOT_FOUND' });
+    expect(await store.latestVersion(gone)).toBeNull();
   });
 });

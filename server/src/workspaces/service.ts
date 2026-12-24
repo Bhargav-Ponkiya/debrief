@@ -13,6 +13,7 @@ import {
 import type { Store, StoredDocument, StoredMessage, StoredWorkspace } from '../db/store';
 import type { LearningService } from '../learning/service';
 import { AppError } from '../lib/errors';
+import { KeyedLock } from '../lib/locks';
 import type { Logger } from '../lib/logger';
 import { DIRECT_CHARS } from '../agent/knowledge';
 
@@ -26,6 +27,8 @@ export interface WorkspaceSettings {
 }
 
 export class WorkspaceService {
+  private readonly creating = new KeyedLock();
+
   constructor(
     private readonly store: Store,
     private readonly learning: LearningService,
@@ -33,7 +36,12 @@ export class WorkspaceService {
     private readonly log: Logger,
   ) {}
 
-  async create(rawName: unknown, ipHash: string): Promise<CreateWorkspaceResponse> {
+  /** One at a time, so simultaneous requests can't pass the limits together. */
+  create(rawName: unknown, ipHash: string): Promise<CreateWorkspaceResponse> {
+    return this.creating.run('create', () => this.createNow(rawName, ipHash));
+  }
+
+  private async createNow(rawName: unknown, ipHash: string): Promise<CreateWorkspaceResponse> {
     const name = cleanWorkspaceName(rawName);
     if (name.length < 2) throw new AppError('INVALID_REQUEST', 'a name with at least 2 letters or digits is required', 400);
     const [mine, all] = await Promise.all([this.store.countWorkspaces({ since: new Date(Date.now() - DAY), ipHash }), this.store.countWorkspaces()]);

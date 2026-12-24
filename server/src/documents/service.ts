@@ -1,12 +1,14 @@
 /**
  * Takes a document from upload to "ready". The request only records the document; reading happens afterwards,
- * one document at a time, so a burst of uploads can't starve live calls on a small server.
+ * one at a time within a workspace and a few at a time overall, so a burst of uploads can't starve live calls on a
+ * small server, and one visitor's slow documents don't hold up everyone else's.
  */
 import { randomUUID } from 'node:crypto';
 import { WORKSPACE_LIMITS, type DocumentDto, type DocumentKind } from '@debrief/shared';
 import type { Store, StoredDocument, StoredPassage } from '../db/store';
 import { DIRECT_CHARS } from '../agent/knowledge';
 import { AppError, ProviderError, classifyError } from '../lib/errors';
+import { KeyedLock, Slots } from '../lib/locks';
 import type { Logger } from '../lib/logger';
 import { EMBED_BATCH, type EmbeddingPort } from '../providers/embeddings';
 import { toDocumentDto } from '../workspaces/service';
@@ -15,7 +17,9 @@ import { cleanText, decodeText, detectKind, extractFile, htmlSections, type Sect
 import { checkUrl, fetchPage, type FetchedPage } from './fetchUrl';
 
 /** Uploads waiting to be read, across all workspaces. Each holds up to 2 MB of memory. */
-const MAX_QUEUE = 12;
+const MAX_QUEUE = 30;
+/** Documents read (fetched, parsed) at the same moment. Waiting for embeddings doesn't take one of these places. */
+const MAX_READING = 3;
 /** Atlas indexes new vectors a few seconds after they are written. */
 const SEARCHABLE_TIMEOUT_MS = 30_000;
 
@@ -27,7 +31,11 @@ interface Read {
 }
 
 export class DocumentService {
-  private queue: Promise<unknown> = Promise.resolve();
+  /** The last job of each workspace. */
+  private readonly queues = new Map<string, Promise<unknown>>();
+  /** Uploads being admitted, one at a time per workspace, so simultaneous ones can't pass the limit together. */
+  private readonly admitting = new KeyedLock();
+  private readonly reading = new Slots(MAX_READING);
   private waiting = 0;
 
   constructor(
@@ -52,13 +60,23 @@ export class DocumentService {
     return this.add(workspaceId, { name: `${url.hostname}${url.pathname === '/' ? '' : url.pathname}`.slice(0, 120), kind: 'web', url: url.href }, { url: url.href });
   }
 
-  private async add(workspaceId: string, meta: Pick<StoredDocument, 'name' | 'kind' | 'url'>, source: Source): Promise<DocumentDto> {
+  private add(workspaceId: string, meta: Pick<StoredDocument, 'name' | 'kind' | 'url'>, source: Source): Promise<DocumentDto> {
+    return this.admitting.run(workspaceId, () => this.admit(workspaceId, meta, source));
+  }
+
+  private async admit(workspaceId: string, meta: Pick<StoredDocument, 'name' | 'kind' | 'url'>, source: Source): Promise<DocumentDto> {
     if (this.waiting >= MAX_QUEUE) throw new AppError('CAPACITY_FULL', 'too many documents waiting', 503, 60);
     if ((await this.store.listDocuments(workspaceId)).length >= WORKSPACE_LIMITS.maxDocuments) throw new AppError('DOCUMENT_LIMIT', undefined, 409);
     const doc: StoredDocument = { ...meta, documentId: randomUUID(), status: 'processing', stage: 'reading', error: null, chars: 0, passages: 0, createdAt: new Date() };
     await this.store.createDocument(workspaceId, doc);
     this.waiting++;
-    this.queue = this.queue.then(() => this.process(workspaceId, doc, source)).finally(() => this.waiting--);
+    const job = (this.queues.get(workspaceId) ?? Promise.resolve())
+      .then(() => this.process(workspaceId, doc, source))
+      .finally(() => {
+        this.waiting--;
+        if (this.queues.get(workspaceId) === job) this.queues.delete(workspaceId);
+      });
+    this.queues.set(workspaceId, job);
     return toDocumentDto(doc);
   }
 
@@ -68,7 +86,7 @@ export class DocumentService {
 
   /** Resolves when everything queued so far is done. */
   idle(): Promise<unknown> {
-    return this.queue;
+    return Promise.all(this.queues.values());
   }
 
   private async process(workspaceId: string, doc: StoredDocument, source: Source): Promise<void> {
@@ -76,15 +94,16 @@ export class DocumentService {
     const log = this.log.child({ workspaceId, documentId });
     const started = Date.now();
     try {
-      const { sections, title } = 'url' in source ? await this.readUrl(source.url) : { sections: await extractFile(source.bytes, source.kind) };
+      const { sections, title } = await this.reading.run<Read>(async () =>
+        'url' in source ? this.readUrl(source.url) : { sections: await extractFile(source.bytes, source.kind) },
+      );
       const name = title ? cleanText(title) || doc.name : doc.name;
       const chunks = chunkSections(sections);
       const chars = chunks.reduce((n, c) => n + c.text.length, 0);
       if (chars < 20) throw new AppError('FILE_UNREADABLE', 'no text found', 422);
 
-      // Checked here as well as on upload, because several documents may have been queued together.
+      // The length is only known now. The number of documents was checked on upload.
       const others = (await this.store.listDocuments(workspaceId)).filter((d) => d.documentId !== documentId);
-      if (others.length + 1 > WORKSPACE_LIMITS.maxDocuments) throw new AppError('DOCUMENT_LIMIT', undefined, 409);
       const total = others.reduce((n, d) => n + d.chars, 0) + chars;
       if (total > WORKSPACE_LIMITS.maxTextChars) throw new AppError('DOCUMENT_TOO_LONG', undefined, 413);
 

@@ -4,8 +4,9 @@
  * version history, manual rollback, and automatic rollback of changes that make things worse.
  */
 import { randomUUID } from 'node:crypto';
-import { LEARNING_THRESHOLD, RUBRIC, type Guideline, type LearningOutcome, type Scorecard, type TranscriptTurn } from '@debrief/shared';
+import { DEMO_WORKSPACE_ID, LEARNING_THRESHOLD, RUBRIC, type Guideline, type LearningOutcome, type Scorecard, type TranscriptTurn } from '@debrief/shared';
 import type { Store, StoredVersion } from '../db/store';
+import { AppError } from '../lib/errors';
 import type { Logger } from '../lib/logger';
 import { applyProposal, shouldRollback, type Proposal } from './guidelines';
 
@@ -35,6 +36,8 @@ export class LearningService {
 
   async seedIfEmpty(workspaceId: string): Promise<void> {
     if (await this.store.latestVersion(workspaceId)) return;
+    // A call can outlive its workspace. Writing a version then would leave a record nothing cleans up.
+    if (workspaceId !== DEMO_WORKSPACE_ID && !(await this.store.getWorkspace(workspaceId))) throw new AppError('WORKSPACE_NOT_FOUND', undefined, 404);
     await this.store.insertVersion(workspaceId, {
       version: 1,
       parentVersion: null,
@@ -82,7 +85,8 @@ export class LearningService {
     return this.exclusive(async () => {
       const { scorecard, proposal } = args;
       if (!this.settings.enabled) return skip('Learning is switched off for this deployment.');
-      if (scorecard.score >= LEARNING_THRESHOLD) return skip(`Score ${scorecard.score} is at or above ${LEARNING_THRESHOLD}, so nothing needs changing.`);
+      if (scorecard.score >= LEARNING_THRESHOLD)
+        return skip(`The checks that applied came to ${scorecard.score} out of 100, so nothing needs changing. Changes start below ${LEARNING_THRESHOLD}.`);
 
       const judgedFailures = scorecard.criteria.filter((c) => !c.pass && c.applicable !== false && RUBRIC.find((r) => r.id === c.id)?.source === 'judged');
       if (!judgedFailures.length) {
