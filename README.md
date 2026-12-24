@@ -18,20 +18,21 @@
 
 ## Measured results
 
-The numbers below come from **15 replies in 5 real calls** on 2026-12-12. A headless caller (`server/scripts/call-bot.ts`) played recorded customer lines over LiveKit against a local server, using the same cloud providers as production.
+The numbers below come from **18 replies in 4 real calls to the live site** on 2026-12-24. A headless caller (`server/scripts/call-bot.ts`) in India played recorded customer lines over LiveKit to the API on Render in Oregon.
 
 | Metric                                                                               | Median  | p90     |
 | ------------------------------------------------------------------------------------ | ------- | ------- |
-| Reply latency, server-measured (end of the caller's last word → first agent audio)   | 2.24 s  | 3.58 s  |
-| · turn detection (Deepgram Flux)                                                     | 1.14 s  | 1.47 s  |
-| · language model first token (Gemini Flash-Lite)                                     | 0.83 s  | 1.11 s  |
-| · speech synthesis first audio (Deepgram Aura-2)                                     | 0.36 s  | 1.50 s  |
-| Reply latency, caller-side (last voiced audio frame sent → agent audio received)     | 3.50 s  | 5.01 s  |
+| Reply latency, server-measured (end of the caller's last word → first agent audio)   | 1.14 s  | 1.93 s  |
+| · turn detection (Deepgram Flux)                                                     | 0.65 s  | 1.27 s  |
+| · language model first token (Gemini Flash-Lite)                                     | 0.40 s  | 0.54 s  |
+| · speech synthesis first audio (Deepgram Aura-2)                                     | 0.12 s  | 0.13 s  |
+| Reply latency, caller-side (last voiced audio frame sent → agent audio received)     | 2.25 s  | 2.73 s  |
 
 - The parts don't add up to the total because the reply often starts before the turn is confirmed (speculative start).
-- The caller-side figure adds the WebRTC round trip, jitter buffering and the bot's silence detection.
-- The slowest reply was 5.8 s; two of the five calls had one reply over 3 s.
-- **Learning in practice:** in the same run, a call on v1 scored 75 for not acknowledging the customer first. The reviewer added one guideline (v2), and all three later calls on v2 passed that criterion.
+- The caller-side figure covers 16 replies. It adds the round trip between India and Oregon, jitter buffering and the bot's silence detection.
+- The slowest reply took 2.0 s on the server.
+- An earlier run on 2026-12-12 against a local server in India had a median of 2.24 s and a p90 of 3.58 s (15 replies).
+- **Learning in practice:** in the 2026-12-12 run, a call on v1 scored 75 for not acknowledging the customer first. The reviewer added one guideline (v2), and all three later calls on v2 passed that criterion.
 
 Every call's review page shows its own per-reply numbers.
 
