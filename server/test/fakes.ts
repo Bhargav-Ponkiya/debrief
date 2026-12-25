@@ -6,6 +6,11 @@ import type { TtsPort } from '../src/providers/deepgramTts';
 import type { MediaPort, TokenIssuer } from '../src/providers/livekit';
 import type { EmbeddingPort } from '../src/providers/embeddings';
 import type { ChatMessage, LlmPort } from '../src/providers/gemini';
+import type { Store } from '../src/db/store';
+import { DocumentService } from '../src/documents/service';
+import { ImprovementService, type ImprovementDeps } from '../src/learning/improvement';
+import type { LearningService } from '../src/learning/service';
+import { logger } from '../src/lib/logger';
 
 export const RATE = 24000;
 /** 10 ms of audio per spoken word keeps tests fast. */
@@ -130,6 +135,39 @@ export class FakeEmbeddings implements EmbeddingPort {
   }
 }
 
+/**
+ * An agent and a judge that follow simple rules, for testing replays. `agent` gets the learned guidelines and the
+ * caller's words; `judge` decides about one reply or call. Judge requests arrive in the real format.
+ */
+export class RuleLlm implements LlmPort {
+  model = 'rule-llm';
+  reviewerModel = 'rule-judge';
+  requests = 0;
+  judgeInputs: string[] = [];
+  failWith: Error | null = null;
+  constructor(
+    private readonly agent: (said: string, lessons: string) => string,
+    private readonly judge: (text: string) => { ok: boolean; follows?: boolean } = () => ({ ok: true }),
+    private readonly other: () => unknown = () => ({}),
+  ) {}
+  async *streamReply({ system, history }: { system: string; history: ChatMessage[] }) {
+    this.requests++;
+    if (this.failWith) throw this.failWith;
+    yield this.agent(history.at(-1)!.text, system.split('# Lessons from reviewed calls')[1] ?? '');
+  }
+  async generateJson<T>({ input }: { input: string }): Promise<T> {
+    this.requests++;
+    if (this.failWith) throw this.failWith;
+    const blocks = [...input.matchAll(/<(item|call) id="(\w+)">([\s\S]*?)<\/\1>/g)].map(([, kind, id, text]) => ({ kind, id, ...this.judge(text) }));
+    if (!blocks.length) return this.other() as T;
+    this.judgeInputs.push(input);
+    const why = 'because';
+    if (blocks[0].kind === 'call') return { calls: blocks.map((b) => ({ id: b.id, pass: b.ok, why })) } as T;
+    return { replies: blocks.map((b) => ({ id: b.id, correct: b.ok, manner: true, follows: b.follows ?? false, why })) } as T;
+  }
+  async ping() {}
+}
+
 export class FakeTokens implements TokenIssuer {
   async customerToken() {
     return 'customer-token';
@@ -139,6 +177,22 @@ export class FakeTokens implements TokenIssuer {
   }
   async deleteRoom() {}
   async ping() {}
+}
+
+/** Replays at full speed. Pass `settings` or `callsActive` to test the limits. */
+export function fakeImprovement(store: Store, learning: LearningService, llm: LlmPort, more: Partial<ImprovementDeps> = {}): ImprovementService {
+  const embeddings = new FakeEmbeddings();
+  return new ImprovementService({
+    store,
+    learning,
+    documents: new DocumentService(store, embeddings, logger),
+    llm,
+    embeddings,
+    settings: { requestsPerDay: 1000, runsPerOwnerDay: 100, runsPerDemoDay: 100, gapMs: 0 },
+    log: logger,
+    callsActive: () => false,
+    ...more,
+  });
 }
 
 export const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));

@@ -51,11 +51,19 @@ describe.each(backends)('workspace isolation in the %s store', (name, searches, 
       vectors: 'ready',
     };
     await store.createWorkspace(record);
-    const ids = { documentId: randomUUID(), passageId: randomUUID(), callId: randomUUID(), messageId: randomUUID() };
+    const ids = {
+      documentId: randomUUID(),
+      passageId: randomUUID(),
+      callId: randomUUID(),
+      messageId: randomUUID(),
+      gapId: randomUUID(),
+      testId: randomUUID(),
+      trialId: randomUUID(),
+    };
     const base = { name: 'Doc', kind: 'text' as const, url: null, status: 'ready' as const, stage: null, error: null, chars: 9, passages: 1, createdAt: new Date() };
     await store.createDocument(ws, { ...base, documentId: ids.documentId });
     await store.insertPassages(ws, [{ passageId: ids.passageId, documentId: ids.documentId, documentName: 'Doc', ord: 0, label: null, text: `secret of ${ws}` }]);
-    await store.setVectors(ws, [{ passageId: ids.passageId, vector: vector(seed) }]);
+    await store.setVectors(ws, [{ passageId: ids.passageId, text: `secret of ${ws}`, vector: vector(seed) }]);
     await store.createMessage(ws, { messageId: ids.messageId, callId: null, question: `question of ${ws}`, contact: null, createdAt: new Date() });
     await store.createCall(ws, { callId: ids.callId, sessionId: 'same-browser', ipHash: 'ip', roomName: 'r', promptVersion: 1 });
     await store.insertVersion(ws, {
@@ -67,6 +75,36 @@ describe.each(backends)('workspace isolation in the %s store', (name, searches, 
       change: null,
       triggeredByCallId: null,
       scoreBefore: null,
+    });
+    const at = new Date();
+    await store.createGap(ws, { gapId: ids.gapId, question: `gap of ${ws}`, callIds: [], times: 1, createdAt: at, lastAskedAt: at, answer: 'yes', documentId: ids.documentId });
+    await store.insertTests(ws, [
+      {
+        testId: ids.testId,
+        kind: 'answer',
+        question: `test of ${ws}`,
+        expected: 'x',
+        quote: null,
+        source: null,
+        documentId: ids.documentId,
+        passageId: null,
+        approved: false,
+        createdAt: at,
+      },
+    ]);
+    await store.createTrial(ws, {
+      trialId: ids.trialId,
+      source: 'owner',
+      callId: null,
+      goal: null,
+      change: { action: 'add', summary: `trial of ${ws}` },
+      status: 'waiting',
+      waitingFor: 'tests',
+      reason: null,
+      progress: null,
+      result: null,
+      toVersion: null,
+      createdAt: at,
     });
     return ids;
   }
@@ -82,6 +120,9 @@ describe.each(backends)('workspace isolation in the %s store', (name, searches, 
         store.listCallsBySession(ws, 'same-browser', 50),
         store.listVersions(ws, 50),
         store.latestVersion(ws),
+        store.listGaps(ws),
+        store.listTests(ws),
+        store.listTrials(ws, 50),
         [...(await store.versionStats(ws, [1])).entries()],
       ]),
     );
@@ -107,6 +148,7 @@ describe.each(backends)('workspace isolation in the %s store', (name, searches, 
     expect(await store.getDocument(a, idsB.documentId)).toBeNull();
     expect(await store.listPassages(a, [idsB.passageId])).toEqual([]);
     expect(await store.getCall(a, idsB.callId)).toBeNull();
+    expect(await store.getTrial(a, idsB.trialId)).toBeNull();
     expect(await store.listCallsBySession(a, 'same-browser', 50)).toHaveLength(1);
   });
 
@@ -128,9 +170,13 @@ describe.each(backends)('workspace isolation in the %s store', (name, searches, 
     const before = await everythingOf(b);
     await store.updateDocument(a, idsB.documentId, { name: 'changed', status: 'failed' });
     await store.updateCall(a, idsB.callId, { status: 'failed' });
-    await store.setVectors(a, [{ passageId: idsB.passageId, vector: vector(9) }]);
+    await store.setVectors(a, [{ passageId: idsB.passageId, text: `secret of ${b}`, vector: vector(9) }]);
     expect(await store.deleteDocument(a, idsB.documentId)).toBe(false);
     expect(await store.deleteMessage(a, idsB.messageId)).toBe(false);
+    await store.updateGap(a, idsB.gapId, { answer: 'changed' });
+    await store.updateTrial(a, idsB.trialId, { status: 'shipped' });
+    expect(await store.approveTests(a, [idsB.testId])).toBe(0);
+    expect([await store.deleteGap(a, idsB.gapId), await store.deleteTest(a, idsB.testId), await store.deleteTrial(a, idsB.trialId)]).toEqual([false, false, false]);
     expect(
       await store.insertVersion(a, { version: 2, parentVersion: 1, kind: 'learned', summary: 'A learned', guidelines: [], change: null, triggeredByCallId: null, scoreBefore: 1 }),
     ).toBe(true);
@@ -139,13 +185,34 @@ describe.each(backends)('workspace isolation in the %s store', (name, searches, 
     expect((await store.latestVersion(b))?.version).toBe(1);
   });
 
+  it('replaces the passages of one document only in its own workspace', async () => {
+    const before = await everythingOf(b);
+    await store.replacePassages(a, idsB.documentId, []);
+    expect(await everythingOf(b)).toBe(before);
+  });
+
+  it('hands out a daily allowance exactly once, even to simultaneous requests', async () => {
+    const key = `test ${a}`;
+    const got = await Promise.all(Array.from({ length: 12 }, () => store.reserve(key, '2026-01-01', 3, 10)));
+    expect(got.filter(Boolean).length).toBe(3);
+    expect(await store.used(key, '2026-01-01')).toBe(9);
+    await store.release(key, '2026-01-01', 4);
+    expect(await store.reserve(key, '2026-01-01', 5, 10)).toBe(true);
+    expect(await store.reserve(key, '2026-01-01', 1, 10)).toBe(false);
+    expect(await store.reserve(key, '2026-01-02', 11, 10)).toBe(false);
+    expect(await store.used(key, '2026-01-02')).toBe(0);
+  });
+
   it('deleting a document removes its passages, and deleting A leaves B whole', async () => {
     const before = await everythingOf(b);
     expect(await store.deleteDocument(a, idsA.documentId)).toBe(true);
     expect(await store.listPassages(a)).toEqual([]);
+    expect(await store.listTests(a)).toEqual([]);
+    expect(await store.listGaps(a)).toMatchObject([{ answer: null, documentId: null }]);
     await store.deleteWorkspace(a);
     expect(await store.getWorkspace(a)).toBeNull();
     expect([await store.listMessages(a, 9), await store.listVersions(a, 9), await store.listCallsBySession(a, 'same-browser', 9)]).toEqual([[], [], []]);
+    expect([await store.listGaps(a), await store.listTests(a), await store.listTrials(a, 9)]).toEqual([[], [], []]);
     expect(await everythingOf(b)).toBe(before);
   });
 });

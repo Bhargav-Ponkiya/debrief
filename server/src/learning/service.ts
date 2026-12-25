@@ -4,17 +4,34 @@
  * version history, manual rollback, and automatic rollback of changes that make things worse.
  */
 import { randomUUID } from 'node:crypto';
-import { DEMO_WORKSPACE_ID, LEARNING_THRESHOLD, RUBRIC, type Guideline, type LearningOutcome, type Scorecard, type TranscriptTurn } from '@debrief/shared';
+import {
+  DEMO_WORKSPACE_ID,
+  LEARNING_THRESHOLD,
+  RUBRIC,
+  type CriterionId,
+  type Guideline,
+  type GuidelineChange,
+  type LearningOutcome,
+  type Scorecard,
+  type TranscriptTurn,
+} from '@debrief/shared';
 import type { Store, StoredVersion } from '../db/store';
 import { AppError } from '../lib/errors';
 import type { Logger } from '../lib/logger';
-import { applyProposal, shouldRollback, type Proposal } from './guidelines';
+import { applyProposal, reapply, shouldRollback, type Proposal } from './guidelines';
 
 export interface LearningSettings {
   enabled: boolean;
   maxGuidelines: number;
   maxGuidelineChars: number;
   cooldownMinutes: number;
+}
+
+/** A change that passed every fixed check. It still has to prove itself in a replay. */
+export interface Candidate {
+  change: GuidelineChange;
+  /** What it should fix. */
+  criterion: CriterionId;
 }
 
 export class LearningService {
@@ -80,8 +97,14 @@ export class LearningService {
     throw new Error('could not write a new prompt version');
   }
 
-  /** Decides whether a reviewed call should change its workspace's prompt, and applies it if so. */
-  consider(args: { workspaceId: string; callId: string; promptVersion: number; scorecard: Scorecard; proposal: Proposal; turns: TranscriptTurn[] }): Promise<LearningOutcome> {
+  /** Decides whether a reviewed call gives a reason to change its workspace's prompt. Changes nothing itself. */
+  consider(args: {
+    workspaceId: string;
+    promptVersion: number;
+    scorecard: Scorecard;
+    proposal: Proposal;
+    turns: TranscriptTurn[];
+  }): Promise<Candidate | Extract<LearningOutcome, { kind: 'skipped' }>> {
     return this.exclusive(async () => {
       const { scorecard, proposal } = args;
       if (!this.settings.enabled) return skip('Learning is switched off for this deployment.');
@@ -92,6 +115,8 @@ export class LearningService {
       if (!judgedFailures.length) {
         return skip('Only timing criteria failed. That is a pipeline issue, so the prompt was left alone.');
       }
+      const behaviour = judgedFailures.filter((c) => c.cause !== 'missing_fact');
+      if (!behaviour.length) return skip('The agent lacked a fact, and no guideline can supply one. The question is on the list for the owner to answer.');
       if (args.turns.filter((t) => t.speaker === 'customer').length < 2) return skip('The call was too short to learn from safely.');
 
       const latest = await this.current(args.workspaceId);
@@ -113,16 +138,46 @@ export class LearningService {
       });
       if (!result.ok) return skip(result.reason);
 
+      const weight = (id: CriterionId) => RUBRIC.find((r) => r.id === id)!.weight;
+      const target = behaviour.find((c) => c.id === proposal.fixes) ?? [...behaviour].sort((a, b) => weight(b.id) - weight(a.id))[0];
+      return { change: result.change, criterion: target.id };
+    });
+  }
+
+  /** The same fixed checks for a guideline the owner typed. */
+  async checkOwn(workspaceId: string, text: string): Promise<{ ok: true; change: GuidelineChange } | { ok: false; reason: string }> {
+    const latest = await this.current(workspaceId);
+    const rationale = 'Suggested by the owner.';
+    return applyProposal(
+      latest.guidelines,
+      { action: 'add', text, rationale },
+      { limits: this.settings, turns: [], version: latest.version + 1, newId: `g${randomUUID().slice(0, 6)}` },
+    );
+  }
+
+  /** The guidelines as they would be with a change, or null if it no longer fits. */
+  preview(current: StoredVersion, change: GuidelineChange): Guideline[] | null {
+    return reapply(current.guidelines, change, this.settings.maxGuidelines);
+  }
+
+  /** Puts a change live, as a new version. Null if the prompt moved on from `baseVersion` while it was being tested. */
+  ship(args: { workspaceId: string; baseVersion: number; change: GuidelineChange; trialId: string; callId: string | null; score: number | null }): Promise<StoredVersion | null> {
+    return this.exclusive(async () => {
+      const latest = await this.store.latestVersion(args.workspaceId);
+      const next = latest && latest.version === args.baseVersion ? this.preview(latest, args.change) : null;
+      if (!next) return null;
+      const version = args.baseVersion + 1;
       const saved = await this.insertNext(args.workspaceId, () => ({
         kind: 'learned',
-        summary: result.change.summary,
-        guidelines: result.next,
-        change: result.change,
+        summary: args.change.summary,
+        guidelines: next.map((g) => (g.id === args.change.added?.id ? { ...g, addedInVersion: version } : g)),
+        change: args.change,
         triggeredByCallId: args.callId,
-        scoreBefore: scorecard.score,
+        scoreBefore: args.score,
+        trialId: args.trialId,
       }));
-      this.log.info('prompt learned', { version: saved.version, action: result.change.action });
-      return { kind: 'applied', fromVersion: latest.version, toVersion: saved.version, change: result.change };
+      this.log.info('prompt learned', { version: saved.version, action: args.change.action });
+      return saved;
     });
   }
 
@@ -164,6 +219,6 @@ export class LearningService {
   }
 }
 
-function skip(reason: string): LearningOutcome {
+function skip(reason: string): Extract<LearningOutcome, { kind: 'skipped' }> {
   return { kind: 'skipped', reason };
 }

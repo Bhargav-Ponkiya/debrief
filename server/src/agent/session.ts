@@ -17,9 +17,11 @@ import type { TtsPort } from '../providers/deepgramTts';
 import type { MediaPort } from '../providers/livekit';
 import type { Store } from '../db/store';
 import type { LearningService } from '../learning/service';
+import type { ImprovementService } from '../learning/improvement';
 import { reviewCall } from '../learning/reviewer';
 import { buildSystemPrompt, type AgentProfile } from './prompt';
 import { ReplyGate, UNKNOWN_LINES, UNSURE_LINE, renderPassages } from './grounding';
+import { addPassages, chatHistory } from './history';
 import type { Lookup } from './knowledge';
 import { TextChunker, isBackchannel, isSubstantive, normalizeForCompare } from './chunker';
 
@@ -34,6 +36,7 @@ export interface SessionDeps {
   llm: LlmPort;
   store: Store;
   learning: LearningService;
+  improvement: ImprovementService;
   log: Logger;
   emit: Emit;
   /** Called once everything (including the review) is finished. */
@@ -297,7 +300,7 @@ export class CallSession {
     d.emit('review:started');
     try {
       const version = (await d.store.getVersion(d.workspaceId, this.promptVersion)) ?? (await d.learning.current(d.workspaceId));
-      const { scorecard, proposal } = await reviewCall(d.llm, {
+      const { scorecard, proposal, declined } = await reviewCall(d.llm, {
         turns: this.turns,
         metrics: this.metrics,
         greetingAtMs: this.greetingAtMs,
@@ -308,14 +311,25 @@ export class CallSession {
         ...(d.profile.knowledge ? { documents: renderPassages(d.profile.knowledge.shown) } : {}),
       });
       await d.store.updateCall(d.workspaceId, this.callId, { status: 'complete', scorecard });
-      let learning = await d.learning.consider({ workspaceId: d.workspaceId, callId: this.callId, promptVersion: this.promptVersion, scorecard, proposal, turns: this.turns });
+      if (d.profile.knowledge) await d.improvement.logGaps(d.workspaceId, this.callId, this.turns, declined);
       const rollback = await d.learning.checkAutoRollback(d.workspaceId);
-      if (rollback && learning.kind === 'skipped') learning = rollback;
-      await d.store.updateCall(d.workspaceId, this.callId, { learning });
+      // The change goes live later, if at all: only once a replay has shown that it helps.
+      const learning =
+        rollback ??
+        (await d.improvement.afterCall({
+          workspaceId: d.workspaceId,
+          callId: this.callId,
+          promptVersion: this.promptVersion,
+          scorecard,
+          proposal,
+          turns: this.turns,
+        }));
+      if (rollback) await d.store.updateCall(d.workspaceId, this.callId, { learning });
       d.log.info('call reviewed', { score: scorecard.score, learning: learning.kind });
       d.emit('review:done', { scorecard, learning });
     } catch (err) {
       const appErr = classifyError(err);
+      if (d.profile.knowledge) await d.improvement.logGaps(d.workspaceId, this.callId, this.turns, []).catch(() => undefined);
       d.log.error('review failed', { code: appErr.code, err });
       const learning: LearningOutcome = { kind: 'skipped', reason: 'The review failed, so the prompt was not changed.' };
       const body: ApiErrorBody = { code: 'ANALYSIS_FAILED', detail: appErr.code };
@@ -517,14 +531,7 @@ export class CallSession {
 
   /** Chat history for the model; `pending` is an uncommitted customer turn (speculation). */
   private historyWith(pending: string | null): ChatMessage[] {
-    const msgs: ChatMessage[] = [{ role: 'user', text: '(The call connects.)' }];
-    for (const t of this.turns) {
-      const agent = t.speaker === 'agent';
-      const tag = agent && this.d.profile.knowledge ? `${this.tags.get(t.index) ?? '[chat]'} ` : '';
-      msgs.push({ role: agent ? 'model' : 'user', text: `${tag}${t.text}${t.interrupted ? ' [cut off by the customer]' : ''}` });
-    }
-    if (pending) msgs.push({ role: 'user', text: pending });
-    return msgs;
+    return chatHistory(this.turns, this.d.profile.knowledge ? this.tags : null, pending);
   }
 
   /** Answers what the caller just said, looking it up first when the workspace has documents. */
@@ -539,10 +546,7 @@ export class CallSession {
     if (reply.cancelled) return;
     reply.lookup = lookup;
     this.d.log.debug('looked up', { via: lookup.via, waitedMs: lookup.waitedMs, passages: lookup.passages.length });
-    const block = `<passages>\n${renderPassages(lookup.passages) || '(nothing relevant was found)'}\n</passages>`;
-    // A small set stays at the front, where the provider can reuse it between turns; search results go with the question.
-    const at = history[knowledge.whole ? 0 : history.length - 1];
-    at.text = `${block}\n\n${knowledge.whole ? at.text : `The caller said: ${at.text}`}`;
+    addPassages(history, lookup);
     return this.runLlm(reply, history);
   }
 

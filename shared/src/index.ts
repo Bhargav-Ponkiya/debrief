@@ -5,6 +5,7 @@ export * from './types';
 export * from './events';
 export * from './region';
 export * from './workspace';
+export * from './improve';
 
 export const SESSION_HEADER = 'x-debrief-session';
 

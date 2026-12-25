@@ -19,7 +19,8 @@ export const WORKSPACE_LIMITS = {
   expiryDays: 14,
 } as const;
 
-export type DocumentKind = 'pdf' | 'markdown' | 'text' | 'web';
+/** `answers` holds what the owner wrote for questions the other documents didn't cover. */
+export type DocumentKind = 'pdf' | 'markdown' | 'text' | 'web' | 'answers';
 export type DocumentStatus = 'processing' | 'ready' | 'failed';
 export type DocumentStage = 'reading' | 'indexing';
 
@@ -59,6 +60,8 @@ export interface WorkspaceDto {
   reading: 'empty' | 'whole' | 'search' | 'keyword';
   textChars: number;
   messages: MessageDto[];
+  /** Questions waiting for the owner's answer. */
+  openGaps: number;
 }
 
 export interface CreateWorkspaceResponse {

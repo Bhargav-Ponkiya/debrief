@@ -165,6 +165,12 @@
     background: var(--surface);
     color: var(--ink);
   }
+  .field-area {
+    display: block;
+    padding: 0.65rem 0.9rem;
+    resize: vertical;
+    line-height: 1.5;
+  }
   .field::placeholder {
     color: var(--ink-3);
   }
@@ -265,6 +271,18 @@
   }
   .progress span[data-stage='indexing'] {
     width: 80%;
+  }
+  /* One test question in a before/after row. A failed one is hollow as well as red. */
+  .pip {
+    flex: 1 1 0;
+    max-width: 2.25rem;
+    height: 0.75rem;
+    border-radius: 0.25rem;
+    background: var(--pass);
+  }
+  .pip[data-pass='false'] {
+    background: var(--fail-bg);
+    border: 2px solid var(--fail);
   }
   .eyebrow {
     font-family: var(--font-mono);

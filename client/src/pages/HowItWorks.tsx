@@ -26,6 +26,9 @@ const GUARDS = [
   'At most one change per call, a size cap per guideline and a cap on how many exist.',
   'Customer speech is sanitized before the reviewer reads it, so a caller can’t dictate new rules.',
   'Deterministic checks reject guidelines that mention money, refunds, policies, links or the agent’s own instructions, or that copy the caller’s words.',
+  'Then comes the test run. The agent answers a set of test questions with and without the change, in text. The change goes live only if it fixes the problem and no answer gets worse.',
+  'A second model compares the answers without knowing which version gave them. The decision itself is made in code.',
+  'In a workspace the test questions are drafted from the documents and count once the owner approves them. Test runs have a daily limit; when it’s reached, the change waits.',
   'A cooldown limits how often the shared prompt can change.',
   'If a new version averages 10+ points worse over three calls, it is rolled back automatically. The owner can also roll back by hand.',
 ];
@@ -123,8 +126,12 @@ export function HowItWorks() {
 
       <section aria-labelledby="learn" className="mt-12">
         <h2 id="learn" className="text-xl font-semibold">
-          4 · Learning, with guard rails
+          4 · Improvement that has to prove itself
         </h2>
+        <p className="mt-3 text-ink-2">
+          The review tells two kinds of failure apart. If a fact was missing from the documents, the question goes on the owner’s list, and only the owner can answer it. If the
+          problem was how the agent spoke, it may change.
+        </p>
         <p className="mt-3 text-ink-2">
           If a call scores below {LEARNING_THRESHOLD} because of how the agent spoke, the reviewer may propose one guideline. In the NovaTel demo everyone shares one agent, so a
           change reaches every future caller; in a workspace it stays there. Either way it is fenced in:

@@ -8,7 +8,7 @@ import { MemoryStore } from '../src/db/store';
 import { LearningService } from '../src/learning/service';
 import { configureLogger, logger } from '../src/lib/logger';
 import { ProviderError } from '../src/lib/errors';
-import { FakeLlm, FakeMedia, FakeStt, FakeTts, RATE, until, wait } from './fakes';
+import { fakeImprovement, FakeLlm, FakeMedia, FakeStt, FakeTts, RATE, until, wait } from './fakes';
 
 configureLogger({ level: 'error', pretty: true });
 
@@ -23,6 +23,7 @@ async function setup(opts: { maxCallSeconds?: number; profile?: AgentProfile } =
   const tts = new FakeTts();
   const media = new FakeMedia();
   const llm = new FakeLlm();
+  const improvement = fakeImprovement(store, learning, llm);
   const events: Array<[string, unknown]> = [];
   let closed = false;
   const session = new CallSession(
@@ -38,6 +39,7 @@ async function setup(opts: { maxCallSeconds?: number; profile?: AgentProfile } =
       llm,
       store,
       learning,
+      improvement,
       log: logger,
       emit: ((e: keyof ServerToClientEvents, p?: unknown) => events.push([e, p])) as never,
       onClosed: () => (closed = true),
@@ -48,7 +50,7 @@ async function setup(opts: { maxCallSeconds?: number; profile?: AgentProfile } =
   );
   const of = (name: string) => events.filter(([e]) => e === name).map(([, p]) => p);
   const turns = () => of('transcript:turn') as Array<{ speaker: string; text: string; interrupted?: boolean; grounding?: string; sources?: SourceRef[] }>;
-  return { store, learning, stt, tts, media, llm, session, events, of, turns, isClosed: () => closed };
+  return { store, learning, improvement, stt, tts, media, llm, session, events, of, turns, isClosed: () => closed };
 }
 
 async function greeted(t: Awaited<ReturnType<typeof setup>>) {
@@ -144,7 +146,7 @@ describe('CallSession', () => {
     expect(t.tts.spoken.join(' ')).toMatch(/trouble/);
   });
 
-  it('on hang-up, saves the call, reviews it and applies one guarded global change', async () => {
+  it('on hang-up, saves the call, reviews it and sends the proposed change to be tested, not live', async () => {
     const t = await setup();
     await greeted(t);
     t.stt.emit('end', { transcript: 'I was charged twice', lastWordEndSec: null });
@@ -156,8 +158,8 @@ describe('CallSession', () => {
     const call = await t.store.getCall(WS, 'call-1');
     expect(call?.status).toBe('complete');
     expect(call?.scorecard?.score).toBe(75);
-    expect(call?.learning?.kind).toBe('applied');
-    expect((await t.learning.current(WS)).version).toBe(2);
+    expect(call?.learning?.kind).toBe('testing');
+    expect((await t.learning.current(WS)).version).toBe(1);
     expect(t.of('review:done')).toHaveLength(1);
   });
 

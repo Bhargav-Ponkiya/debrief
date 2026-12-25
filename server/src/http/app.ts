@@ -17,6 +17,7 @@ import {
 import type { Config } from '../config/env';
 import type { Store, StoredCall, StoredWorkspace } from '../db/store';
 import type { LearningService } from '../learning/service';
+import { toTrialDto, withoutCaller, type ImprovementService } from '../learning/improvement';
 import { hashIp, type CallManager, type ProviderFactory } from '../calls/manager';
 import { toMessageDto, type WorkspaceService } from '../workspaces/service';
 import type { DocumentService } from '../documents/service';
@@ -30,6 +31,7 @@ export interface AppDeps {
   config: Config;
   store: Store;
   learning: LearningService;
+  improvement: ImprovementService;
   calls: CallManager;
   workspaces: WorkspaceService;
   documents: DocumentService;
@@ -283,6 +285,104 @@ export function createApp(d: AppDeps): express.Express {
     }),
   );
 
+  // ── improving the agent ──
+
+  app.get(
+    '/api/workspace/improve',
+    requireReady,
+    asyncRoute(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(await d.improvement.overview(await ownWorkspace(req)));
+    }),
+  );
+
+  // An answer goes to Gemini with the documents, so it follows the same country rule as an upload.
+  app.post(
+    '/api/workspace/gaps/:gapId/answer',
+    requireReady,
+    requireRegion,
+    asyncRoute(async (req, res) => {
+      const ws = await ownWorkspace(req);
+      res.json(await d.improvement.answerGap(ws.workspaceId, req.params.gapId, (req.body as { answer?: unknown })?.answer));
+    }),
+  );
+
+  app.delete(
+    '/api/workspace/gaps/:gapId',
+    requireReady,
+    asyncRoute(async (req, res) => {
+      const ws = await ownWorkspace(req);
+      if (!(await d.improvement.deleteGap(ws.workspaceId, req.params.gapId))) throw new AppError('INVALID_REQUEST', 'no such question', 404);
+      res.json({ ok: true });
+    }),
+  );
+
+  app.post(
+    '/api/workspace/tests/draft',
+    requireReady,
+    requireRegion,
+    asyncRoute(async (req, res) => {
+      res.status(201).json(await d.improvement.draft(await ownWorkspace(req)));
+    }),
+  );
+
+  app.post(
+    '/api/workspace/tests/approve',
+    requireReady,
+    asyncRoute(async (req, res) => {
+      const ws = await ownWorkspace(req);
+      const ids = (req.body as { testIds?: unknown })?.testIds;
+      if (!Array.isArray(ids) || !ids.length || ids.length > 50 || !ids.every(isUuid)) throw new AppError('INVALID_REQUEST', 'test ids are required', 400);
+      res.json({ approved: await d.store.approveTests(ws.workspaceId, ids) });
+    }),
+  );
+
+  app.delete(
+    '/api/workspace/tests/:testId',
+    requireReady,
+    asyncRoute(async (req, res) => {
+      const ws = await ownWorkspace(req);
+      if (!(await d.store.deleteTest(ws.workspaceId, req.params.testId))) throw new AppError('INVALID_REQUEST', 'no such test', 404);
+      res.json({ ok: true });
+    }),
+  );
+
+  app.post(
+    '/api/workspace/trials',
+    requireReady,
+    requireRegion,
+    asyncRoute(async (req, res) => {
+      res.status(202).json(await d.improvement.propose(await ownWorkspace(req), (req.body as { text?: unknown })?.text));
+    }),
+  );
+
+  app.post(
+    '/api/workspace/trials/:trialId/run',
+    requireReady,
+    requireRegion,
+    asyncRoute(async (req, res) => {
+      res.status(202).json(await d.improvement.resume(await ownWorkspace(req), req.params.trialId));
+    }),
+  );
+
+  app.delete(
+    '/api/workspace/trials/:trialId',
+    requireReady,
+    asyncRoute(async (req, res) => {
+      await d.improvement.discard((await ownWorkspace(req)).workspaceId, req.params.trialId);
+      res.json({ ok: true });
+    }),
+  );
+
+  app.post(
+    '/api/workspace/undo',
+    requireReady,
+    asyncRoute(async (req, res) => {
+      await d.improvement.undo((await ownWorkspace(req)).workspaceId);
+      res.json({ ok: true });
+    }),
+  );
+
   /** Puts passage text back next to the replies that cite it. A deleted document's text is gone. */
   const withSources = async (call: StoredCall): Promise<StoredCall> => {
     const ids = [...new Set(call.turns.flatMap((t) => t.sources?.map((s) => s.passageId) ?? []))];
@@ -320,7 +420,12 @@ export function createApp(d: AppDeps): express.Express {
       const call = isUuid(callId) ? await d.store.getCall(idOf(await workspaceOf(req)), callId) : null;
       if (!call || call.sessionId !== sessionId) throw new AppError('CALL_NOT_FOUND', undefined, 404);
       res.setHeader('Cache-Control', 'no-store');
-      res.json(toDetail(await withSources(call)));
+      const [full, trial, gaps] = await Promise.all([
+        withSources(call),
+        d.improvement.trialOfCall(call.workspaceId, call.callId),
+        d.improvement.gapsOfCall(call.workspaceId, call.callId),
+      ]);
+      res.json(toDetail(full, { trial, gaps }));
     }),
   );
 
@@ -330,13 +435,16 @@ export function createApp(d: AppDeps): express.Express {
     asyncRoute(async (req, res) => {
       const workspaceId = idOf(await workspaceOf(req));
       const versions = await d.store.listVersions(workspaceId, 30);
+      const trials = new Map(
+        (await d.store.listTrials(workspaceId, 200)).map((t) => [t.trialId, workspaceId === DEMO_WORKSPACE_ID ? withoutCaller(toTrialDto(t)) : toTrialDto(t)]),
+      );
       const stats = await d.store.versionStats(
         workspaceId,
         versions.map((v) => v.version),
       );
       const active = versions[0]?.version ?? 0;
       res.setHeader('Cache-Control', 'no-store');
-      res.json(versions.map((v) => toVersionDto(v, stats.get(v.version), active)));
+      res.json(versions.map((v) => toVersionDto(v, stats.get(v.version), active, v.trialId ? trials.get(v.trialId) : undefined)));
     }),
   );
 

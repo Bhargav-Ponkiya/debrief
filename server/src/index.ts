@@ -9,6 +9,7 @@ import { ConfigError, loadConfig, type Config } from './config/env';
 import { configureLogger, logger } from './lib/logger';
 import { MongoStore } from './db/mongoStore';
 import { LearningService } from './learning/service';
+import { ImprovementService } from './learning/improvement';
 import { CallManager, type ProviderFactory } from './calls/manager';
 import { WorkspaceService } from './workspaces/service';
 import { DocumentService } from './documents/service';
@@ -64,7 +65,17 @@ const providers: ProviderFactory = {
   media: (room, l) => new LiveKitMedia(config.livekit.url, room, tokens, TTS_SAMPLE_RATE, l),
 };
 
-const calls = new CallManager(config, store, learning, providers, log.child({ mod: 'calls' }));
+const improvement = new ImprovementService({
+  store,
+  learning,
+  documents,
+  llm,
+  embeddings,
+  settings: config.replay,
+  log: log.child({ mod: 'improvement' }),
+  callsActive: () => calls.activeCount > 0,
+});
+const calls: CallManager = new CallManager(config, store, learning, improvement, providers, log.child({ mod: 'calls' }));
 let ready = false;
 
 async function deepgramPing(): Promise<void> {
@@ -79,6 +90,7 @@ const app = createApp({
   config,
   store,
   learning,
+  improvement,
   calls,
   workspaces,
   documents,
@@ -104,6 +116,8 @@ void (async () => {
   // Documents are read in memory, so none can still be in progress when the server starts.
   const interrupted = await store.failStaleDocuments(new Date());
   if (interrupted) log.warn('marked interrupted documents as failed', { count: interrupted });
+  const cut = await improvement.recover();
+  if (cut) log.warn('stopped interrupted test runs', { count: cut });
   ready = true;
   log.info('ready');
 

@@ -1,6 +1,6 @@
 # Architecture
 
-Debrief is a browser voice agent with a feedback loop. A visitor calls "Sarah", a support agent for the fictional telecom NovaTel. When the call ends, a reviewer model grades it against a fixed rubric, and the agent's shared prompt may gain one validated guideline. A visitor can also create a private workspace whose agent answers only from uploaded documents.
+Debrief is a browser voice agent with a feedback loop. A visitor calls "Sarah", a support agent for the fictional telecom NovaTel. When the call ends, a reviewer model grades it against a fixed rubric, and the agent's shared prompt may gain one guideline that passed a test run. A visitor can also create a private workspace whose agent answers only from uploaded documents.
 
 ## Repository
 
@@ -12,6 +12,7 @@ e2e/      Playwright tests: region gate, workspaces, and full calls with a fake 
 scripts/  screenshots.mts — captures the UI at 375/768/1440 px, light and dark
 server/scripts/call-bot.ts — headless caller used to measure latency and barge-in
 server/scripts/eval-docs.ts — measures answers from documents (questions in server/eval)
+server/scripts/eval-replay.ts — runs harmful and useful guidelines through the real test run
 ```
 
 ## A call, end to end
@@ -62,14 +63,37 @@ sequenceDiagram
 
 1. **Rubric** (`shared/src/rubric.ts`): greeting within 5 s (10, measured), acknowledged before solving (25, judged), accurate policy (25, judged), clear resolution (20, judged), no reply slower than 3 s (20, measured). The score is computed in code. A criterion the call never reached (for example, the caller hung up after one line) is marked n/a and left out of the total.
 2. **Reviewer** (`server/src/learning/reviewer.ts`): Gemini with a JSON schema. The transcript is passed as data, and customer text is sanitized first.
-3. **Proposal**: at most one of add, replace, remove or none. It is applied only if every check passes:
+3. **Proposal**: at most one of add, replace, remove or none. It goes on to a test run only if every check passes:
    - score < 90 with at least one judged failure, and at least 2 customer turns
    - the prompt version is unchanged since the call started, and the cooldown has passed
    - the guideline is ≤ 240 characters, there are at most 8 in total, and it has no money, numbers, links or policy words
    - it doesn't match injection patterns, isn't a near-duplicate of an existing guideline (Jaccard ≥ 0.6), and doesn't copy 6 or more consecutive words from the customer
-4. **Versions** are append-only (`seed`, `learned`, `rollback`). If a learned version averages at least 10 points below its parent over 3 or more calls, it is rolled back automatically. `POST /api/admin/rollback` (Bearer `ADMIN_TOKEN`) rolls back by hand.
+4. **Test run** (`learning/replay.ts`): the change goes live only if it fixes the problem and makes no test question worse. See below.
+5. **Versions** are append-only (`seed`, `learned`, `rollback`). If a learned version averages at least 10 points below its parent over 3 or more calls, it is rolled back automatically. `POST /api/admin/rollback` (Bearer `ADMIN_TOKEN`) rolls back by hand.
 
 The core prompt (`server/src/agent/prompt.ts`) — role, policies, plans and boundaries — lives in code and is never edited by learning.
+
+## Improvement that is proven
+
+`ImprovementService` (`server/src/learning/improvement.ts`) runs after each review and behind the owner's page `/w/:id/improve`.
+
+**Behaviour or missing fact.** The reviewer labels each failure as one or the other. Only behaviour can lead to a guideline. A missing fact goes on the owner's list, and only for a reply where the agent really declined (recorded during the call, not guessed later). Only questions with the same words are merged. The model never drafts an answer: the box is empty, and what the owner writes becomes the document "Your answers to callers", which is read like any other and doesn't use up one of the ten places. The caller's question becomes the heading of the passage; it helps the search but never backs up a figure.
+
+**Test questions** (`learning/drafts.ts`). The model drafts up to 10 questions: some the documents answer, some they don't. Code drops a draft whose quote isn't in the document or whose answer has a figure the quote lacks. A test counts only after the owner approves it, and a change needs at least 3. Deleting a document deletes its tests. The NovaTel demo has a fixed set in code (`demoTests.ts`).
+
+**The test run** (`learning/replay.ts`), in text, with the same prompt, passages and checks as a live call:
+
+1. For a change from a call, up to four of the caller's lines are played to the old and the new version, and the failed criterion is judged again. If both get it right, both play it once more, and the change needs the old version to fail this time. If it isn't fixed, the run stops there.
+2. Every test question is asked of both versions. Code settles what it can: answered or declined, and whether the expected figures are there. A judge model decides the rest. It gets the replies shuffled, and isn't told that there are two versions or what the guideline says. When it knew the guideline, it forgave bad replies that followed it.
+3. For a guideline typed by the owner there is no failed call, so the goal is that the agent follows it: in at least half of the replies, and at least 25 points more often than before.
+4. Up to two questions that got worse are asked once more. They count only if they fail twice.
+5. `verdict()` in `shared/src/improve.ts` decides in code.
+
+A rejected change keeps its reason and every reply, so the owner can see why. A change that can't be tested yet (too few tests, limit reached, provider down, server restarted) waits and is never applied untested. On the demo nobody could start it later, so it is dropped. Only one change per workspace is open at a time, and runs go one after another. A run lets live calls go first for up to five minutes in total. Owners can undo the newest change.
+
+A run that sent any request counts towards the owner's limit, also if it failed. If the server stops between going live and saving the result, the next start records the change as live.
+
+What this can't show: ten questions cover ten questions, and the judge is a model. A harmful guideline can pass; the README has the measured rate. Undo and the automatic rollback are the net below it.
 
 ## Workspaces and documents
 
@@ -97,6 +121,8 @@ All of these are environment-configurable:
 - IPs are stored only as salted hashes
 - call records expire after 30 days (TTL index); audio is never stored
 - at most 5 new workspaces per IP per day and 150 in total; 10 documents and 400,000 characters each; 40 uploads per IP per hour
+- at most 4 test runs per owner per day, across all their workspaces, 4 for the demo, and 300 model requests a day for all test runs together; 10 drafts of test questions per owner per day. The counts are in MongoDB, so a restart doesn't reset them. They reset at midnight UTC, and the page says when one is reached
+- test runs, which quote callers, expire after 30 days
 
 ## Region gate
 
@@ -106,7 +132,7 @@ Gemini's free tier may not serve users in the EEA, UK or Switzerland, and no Gem
 
 1. `GET /api/region` on the web host (`client/api/region.ts`) reads `x-vercel-ip-country` and returns the country with a token signed by a private key (Ed25519) that only Vercel holds. The token names the browser session and lasts 10 minutes.
 2. The client sends the token to the API in `x-debrief-region`.
-3. The API checks the signature with the public key in `shared/src/region-keys.ts`, then the expiry and session, then applies the allowlist. Starting a call, creating a workspace and adding a document or link all answer `451 REGION_RESTRICTED` before any limit is counted, any record is written or any provider is contacted. Plain country headers are ignored.
+3. The API checks the signature with the public key in `shared/src/region-keys.ts`, then the expiry and session, then applies the allowlist. Starting a call, creating a workspace, adding a document or link, answering a caller's question, drafting tests and testing a change all answer `451 REGION_RESTRICTED` before any limit is counted, any record is written or any provider is contacted. Plain country headers are ignored.
 
 A missing token, a wrong key or a failing function all mean "unknown", so mistakes close the gate rather than open it. A visitor using a VPN is seen where the VPN exits; IP-based location can't do better.
 
@@ -139,5 +165,12 @@ Free-tier failures tell the visitor that this is a free-tier demo.
 | POST   | `/api/workspace/links`   | `{ url }`; needs `x-debrief-region`                                  |
 | DELETE | `/api/workspace/documents/:id` | deletes a document and its passages                            |
 | POST, DELETE | `/api/workspace/messages`, `/:id` | questions left for the team                           |
-| GET    | `/api/prompt/versions`   | version history of the demo, or of the workspace in the header        |
+| GET    | `/api/workspace/improve` | open questions, tests, changes, guidelines and what is left of today's test runs |
+| POST, DELETE | `/api/workspace/gaps/:id/answer`, `/gaps/:id` | `{ answer }`; answering needs `x-debrief-region` |
+| POST   | `/api/workspace/tests/draft` | drafts test questions; needs `x-debrief-region` |
+| POST, DELETE | `/api/workspace/tests/approve`, `/tests/:id` | `{ testIds }` |
+| POST   | `/api/workspace/trials` | `{ text }`; tests a guideline; needs `x-debrief-region` |
+| POST, DELETE | `/api/workspace/trials/:id/run`, `/trials/:id` | starts or discards a waiting change; starting needs `x-debrief-region` |
+| POST   | `/api/workspace/undo`    | goes back to the guidelines before the newest change |
+| GET    | `/api/prompt/versions`   | version history of the demo, or of the workspace in the header; the demo's leaves out what callers said |
 | POST   | `/api/admin/rollback`    | Bearer `ADMIN_TOKEN`                                                  |

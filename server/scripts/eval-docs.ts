@@ -90,6 +90,7 @@ async function main() {
           llm,
           store,
           learning,
+          improvement: null as never, // only used after the review, which is skipped here
           log: logger,
           emit: ((event: string, p: unknown) => {
             if (event === 'transcript:turn') turns.push(p as Turn);

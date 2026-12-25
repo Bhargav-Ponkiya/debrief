@@ -3,6 +3,7 @@ import { ChevronRight, RotateCcw, Sprout, TrendingUp } from 'lucide-react';
 import { Link } from 'react-router';
 import type { CallSummaryDto, PromptVersionDto } from '@debrief/shared';
 import { ApiError, api } from '../lib/api';
+import { Comparison } from '../improve/Trial';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { StartButton } from '../components/StartButton';
 import { formatClock, timeAgo } from '../lib/site';
@@ -52,6 +53,11 @@ function Versions({ versions }: { versions: PromptVersionDto[] }) {
                   </ul>
                 ) : (
                   <p className="text-sm text-ink-3">Core instructions only; no learned guidelines.</p>
+                )}
+                {v.trial?.result && (
+                  <div className="mt-4 border-t border-line pt-4">
+                    <Comparison result={v.trial.result} />
+                  </div>
                 )}
               </div>
             </details>

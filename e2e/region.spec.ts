@@ -53,9 +53,13 @@ for (const [country, line] of [
           await attempt(token, '/api/workspaces'),
           await attempt(token, '/api/workspace/documents'),
           await attempt(token, '/api/workspace/links'),
+          await attempt(token, '/api/workspace/tests/draft'),
+          await attempt(token, '/api/workspace/trials'),
         ];
       });
       expect(refused).toEqual([
+        [451, 'REGION_RESTRICTED'],
+        [451, 'REGION_RESTRICTED'],
         [451, 'REGION_RESTRICTED'],
         [451, 'REGION_RESTRICTED'],
         [451, 'REGION_RESTRICTED'],

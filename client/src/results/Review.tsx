@@ -1,10 +1,11 @@
+import { Link } from 'react-router';
 import type { CallDetailDto } from '@debrief/shared';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Criteria, Latency, Learning, ScoreRing } from './parts';
 import { Timeline } from './Timeline';
 
 /** The finished review of one call: score, what the agent learned, response times and transcript. */
-export function Review({ call, recorded = false, credential = null }: { call: CallDetailDto; recorded?: boolean; credential?: string | null }) {
+export function Review({ call, recorded = false, credential = null, workspaceId }: { call: CallDetailDto; recorded?: boolean; credential?: string | null; workspaceId?: string }) {
   const card = call.scorecard;
   const cut = card?.criteria.some((c) => c.id === 'clear_resolution' && c.applicable === false);
   // The page's heading already shows the first sentence of a live call's summary.
@@ -47,8 +48,26 @@ export function Review({ call, recorded = false, credential = null }: { call: Ca
           <h2 id="learning" className="eyebrow mb-3">
             What the agent learned
           </h2>
-          <Learning outcome={call.learning} recorded={recorded} own={credential !== null} />
+          <Learning call={call} recorded={recorded} workspaceId={workspaceId} />
         </section>
+        {/* The recorded call was saved before these lists existed. */}
+        {workspaceId && call.gaps?.length > 0 && (
+          <section aria-labelledby="call-gaps" className="card order-3 p-5 sm:p-6">
+            <h2 id="call-gaps" className="eyebrow mb-3">
+              Missing from your documents
+            </h2>
+            <ul className="list-disc space-y-1 pl-5 marker:text-ink-3">
+              {call.gaps.map((q) => (
+                <li key={q} className="break-words">
+                  {q}
+                </li>
+              ))}
+            </ul>
+            <Link to={`/w/${workspaceId}/improve`} className="mt-3 inline-block text-sm font-medium underline underline-offset-4">
+              Answer {call.gaps.length === 1 ? 'it' : 'them'}
+            </Link>
+          </section>
+        )}
         <section aria-labelledby="latency" className="card order-3 p-5 sm:p-6">
           <h2 id="latency" className="eyebrow mb-3">
             Response time

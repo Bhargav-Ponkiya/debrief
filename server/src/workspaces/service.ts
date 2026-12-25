@@ -72,7 +72,11 @@ export class WorkspaceService {
   }
 
   async describe(ws: StoredWorkspace): Promise<WorkspaceDto> {
-    const [documents, messages] = await Promise.all([this.store.listDocuments(ws.workspaceId), this.store.listMessages(ws.workspaceId, 50)]);
+    const [documents, messages, gaps] = await Promise.all([
+      this.store.listDocuments(ws.workspaceId),
+      this.store.listMessages(ws.workspaceId, 50),
+      this.store.listGaps(ws.workspaceId),
+    ]);
     const textChars = documents.filter((d) => d.status === 'ready').reduce((n, d) => n + d.chars, 0);
     return {
       workspaceId: ws.workspaceId,
@@ -83,6 +87,7 @@ export class WorkspaceService {
       reading: textChars === 0 ? 'empty' : textChars <= DIRECT_CHARS ? 'whole' : ws.vectors === 'ready' ? 'search' : 'keyword',
       textChars,
       messages: messages.map(toMessageDto),
+      openGaps: gaps.filter((g) => g.answer === null).length,
     };
   }
 

@@ -10,7 +10,7 @@ export const SAMPLE_QUESTIONS = [
   { ask: 'Do you price-match other shops?', note: 'not in it, so it should say so' },
 ];
 
-export const KIND_LABEL: Record<DocumentKind, string> = { pdf: 'PDF', markdown: 'Markdown', text: 'Text', web: 'Web page' };
+export const KIND_LABEL: Record<DocumentKind, string> = { pdf: 'PDF', markdown: 'Markdown', text: 'Text', web: 'Web page', answers: 'Written by you' };
 
 /** Catches what the server would refuse anyway, before anything is sent. */
 export function fileProblem(file: File): ErrorCode | null {

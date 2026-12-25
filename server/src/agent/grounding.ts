@@ -19,6 +19,13 @@ export const UNSURE_LINE = "I'm not certain about the exact figure, so I won't q
 
 const MAX_TAG = 40;
 
+/** Starts the heading of an answer the owner wrote. What follows are a caller's words, so they show the topic but prove nothing. */
+export const ASKED = 'A caller asked: ';
+
+/** The part of a passage that can back a claim. */
+export const evidenceOf = (p: { documentName: string; label: string | null; text: string }) =>
+  p.label?.startsWith(ASKED) ? p.text : `${p.documentName} ${p.label ?? ''} ${p.text}`;
+
 export interface TagEvent {
   /** Text cleared of tags. */
   text: string;
@@ -148,8 +155,7 @@ export class ReplyGate {
   }
 
   private evidence(n: number): string {
-    const p = this.byNumber.get(n)!;
-    return `${p.documentName} ${p.label ?? ''} ${p.text}`;
+    return evidenceOf(this.byNumber.get(n)!);
   }
 
   get sources(): SourceRef[] {

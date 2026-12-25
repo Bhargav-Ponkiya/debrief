@@ -8,6 +8,7 @@
  * partial transcript while they are still talking, and a reply never waits for it longer than VECTOR_WAIT_MS.
  */
 import { performance } from 'node:perf_hooks';
+import { ASKED } from './grounding';
 import type { Store, StoredPassage, StoredWorkspace } from '../db/store';
 import type { Logger } from '../lib/logger';
 import type { EmbeddingPort } from '../providers/embeddings';
@@ -144,6 +145,11 @@ export class Knowledge {
     return new Knowledge(passages, ws.vectors === 'ready' ? search : null, log);
   }
 
+  /** The same documents for another conversation, with nothing carried over from this one. */
+  fork(): Knowledge {
+    return new Knowledge(this.passages, this.search, this.log, this.whole);
+  }
+
   /** Everything the model has been shown in this call, for the reviewer. */
   get shown(): NumberedPassage[] {
     return this.whole ? this.passages : this.passages.filter((p) => this.seen.has(p.n));
@@ -151,7 +157,7 @@ export class Knowledge {
 
   /** Words the speech recogniser should expect: names and headings. */
   get keyterms(): string[] {
-    const labels = this.passages.flatMap((p) => (p.label && !/^Page \d+$/.test(p.label) ? p.label.split(' › ') : []));
+    const labels = this.passages.flatMap((p) => (p.label && !p.label.startsWith(ASKED) && !/^Page \d+$/.test(p.label) ? p.label.split(' › ') : []));
     return [...new Set(labels)].filter((l) => l.length >= 4 && l.length <= 40).slice(0, 20);
   }
 
@@ -186,8 +192,8 @@ export class Knowledge {
     return promise;
   }
 
-  /** Passages for a finished question. */
-  async lookup(question: string, previousQuestion: string | null): Promise<Lookup> {
+  /** Passages for a finished question. A live reply can't wait long for the vector half; a replay can. */
+  async lookup(question: string, previousQuestion: string | null, waitMs = VECTOR_WAIT_MS): Promise<Lookup> {
     if (this.whole) return { passages: this.passages, waitedMs: 0, via: 'whole' };
     const started = performance.now();
     const text = normal(question);
@@ -202,7 +208,7 @@ export class Knowledge {
       if (!this.latest || !covers(this.latest.text, text)) {
         this.pending = null;
         const soon = this.running && covers(this.running.text, text) ? this.running.promise : this.runVector(text);
-        await Promise.race([soon, new Promise((r) => setTimeout(r, VECTOR_WAIT_MS))]);
+        await Promise.race([soon, new Promise((r) => setTimeout(r, waitMs))]);
       }
       if (this.latest && covers(this.latest.text, text)) {
         rankings.push(this.latest.ids);

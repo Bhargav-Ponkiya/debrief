@@ -1,4 +1,4 @@
-import { Check, Minus, Plus, RotateCcw, X } from 'lucide-react';
+import { Check, RotateCcw, X } from 'lucide-react';
 
 function Mark({ pass, na }: { pass: boolean; na: boolean }) {
   if (na)
@@ -17,7 +17,8 @@ function Mark({ pass, na }: { pass: boolean; na: boolean }) {
   );
 }
 import { Link } from 'react-router';
-import { LEARNING_THRESHOLD, RUBRIC, median, type LearningOutcome, type Scorecard, type TurnMetrics } from '@debrief/shared';
+import { LEARNING_THRESHOLD, RUBRIC, median, type CallDetailDto, type Scorecard, type TurnMetrics } from '@debrief/shared';
+import { ChangeDiff, Comparison, Progress } from '../improve/Trial';
 import { formatMs } from '../lib/site';
 
 /** A call that never got to an outcome gets no verdict colour, only the points that could be checked. */
@@ -80,7 +81,9 @@ export function Criteria({ card }: { card: Scorecard }) {
   );
 }
 
-export function Learning({ outcome, recorded = false, own = false }: { outcome: LearningOutcome | null; recorded?: boolean; own?: boolean }) {
+export function Learning({ call, recorded = false, workspaceId }: { call: CallDetailDto; recorded?: boolean; workspaceId?: string }) {
+  const outcome = call.learning;
+  const own = Boolean(workspaceId);
   if (!outcome) return <p className="text-sm text-ink-3">Checking whether this call should change the agent…</p>;
   if (outcome.kind === 'skipped') {
     return (
@@ -101,33 +104,53 @@ export function Learning({ outcome, recorded = false, own = false }: { outcome: 
     );
   }
   const { change } = outcome;
+  const { trial } = call;
+  if (outcome.kind !== 'applied') {
+    return (
+      <div className="space-y-3">
+        <p className="font-medium">
+          {outcome.kind === 'testing'
+            ? 'Testing a change before it goes live'
+            : outcome.kind === 'waiting'
+              ? 'A change is waiting to be tested'
+              : trial?.result
+                ? 'A change was tested and blocked'
+                : 'A change was not used'}
+        </p>
+        <ChangeDiff change={change} />
+        {outcome.kind === 'testing' ? trial && <Progress trial={trial} /> : <p className="text-sm">{outcome.reason}</p>}
+        {trial?.result && <Comparison result={trial.result} />}
+        {outcome.kind === 'waiting' && workspaceId && (
+          <Link to={`/w/${workspaceId}/improve`} className="inline-block text-sm font-medium underline underline-offset-4">
+            Set it up
+          </Link>
+        )}
+      </div>
+    );
+  }
   return (
     <div>
       <p className="font-medium">
         The agent learned from this call: v{outcome.fromVersion} → v{outcome.toVersion}
       </p>
       <p className="mt-1 text-sm text-ink-2">
-        {recorded
-          ? 'From the next call on, the agent follows this guideline.'
-          : own
-            ? 'Your agent follows this guideline from the next call on.'
-            : 'Every caller from now on gets this guideline.'}
+        {trial?.live === false
+          ? 'It has been undone or replaced since, so the agent no longer follows it.'
+          : recorded
+            ? 'From the next call on, the agent follows this guideline.'
+            : own
+              ? 'Your agent follows this guideline from the next call on.'
+              : 'Every caller from now on gets this guideline.'}
       </p>
-      <div className="mt-3 overflow-hidden rounded-xl border border-line font-mono text-[0.82rem] leading-relaxed" aria-label="Guideline change">
-        {change.removed && (
-          <p className="flex gap-2 bg-fail-bg px-3 py-2 text-ink">
-            <Minus size={14} className="mt-1 shrink-0 text-fail" aria-label="Removed" />
-            <span>{change.removed.text}</span>
-          </p>
-        )}
-        {change.added && (
-          <p className="flex gap-2 bg-pass-bg px-3 py-2 text-ink">
-            <Plus size={14} className="mt-1 shrink-0 text-pass" aria-label="Added" />
-            <span>{change.added.text}</span>
-          </p>
-        )}
+      <div className="mt-3">
+        <ChangeDiff change={change} />
       </div>
       {change.added?.rationale && <p className="mt-2 text-sm text-ink-3">Why: {change.added.rationale}</p>}
+      {trial?.result && (
+        <div className="mt-4 border-t border-line pt-4">
+          <Comparison result={trial.result} />
+        </div>
+      )}
       {!recorded && !own && (
         <Link to="/history#evolution" className="mt-3 inline-block text-sm font-medium underline underline-offset-4">
           See the full version history

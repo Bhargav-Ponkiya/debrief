@@ -1,7 +1,16 @@
 import type { AddressInfo } from 'node:net';
 import { createServer, type Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DEMO_WORKSPACE_ID, FILENAME_HEADER, REGION_HEADER, SESSION_HEADER, WORKSPACE_HEADER, type CreateWorkspaceResponse, type WorkspaceDto } from '@debrief/shared';
+import {
+  DEMO_WORKSPACE_ID,
+  FILENAME_HEADER,
+  REGION_HEADER,
+  SESSION_HEADER,
+  WORKSPACE_HEADER,
+  type CreateWorkspaceResponse,
+  type TranscriptTurn,
+  type WorkspaceDto,
+} from '@debrief/shared';
 import { DEV_REGION_KEYS, REGION_PUBLIC_KEY } from '@debrief/shared/region-keys';
 import { attestRegion } from '../../client/api/region';
 import { loadConfig } from '../src/config/env';
@@ -12,7 +21,7 @@ import { createApp } from '../src/http/app';
 import { configureLogger, logger } from '../src/lib/logger';
 import { WorkspaceService } from '../src/workspaces/service';
 import { DocumentService } from '../src/documents/service';
-import { FakeEmbeddings, FakeLlm, FakeMedia, FakeStt, FakeTokens, FakeTts, RATE } from './fakes';
+import { FakeEmbeddings, fakeImprovement, FakeLlm, FakeMedia, FakeStt, FakeTokens, FakeTts, RATE } from './fakes';
 
 configureLogger({ level: 'error', pretty: true });
 
@@ -44,10 +53,12 @@ async function start(overrides: Record<string, string> = {}) {
   const embeddings = new FakeEmbeddings();
   const workspaces = new WorkspaceService(store, learning, config.workspaces, logger);
   const documents = new DocumentService(store, embeddings, logger);
+  const improvement = fakeImprovement(store, learning, llm, { documents, settings: { ...config.replay, gapMs: 0 } });
   const calls = new CallManager(
     config,
     store,
     learning,
+    improvement,
     { llm, tokens, embeddings, ttsSampleRate: RATE, stt: () => new FakeStt(), tts: () => new FakeTts(), media: () => new FakeMedia() },
     logger,
   );
@@ -55,6 +66,7 @@ async function start(overrides: Record<string, string> = {}) {
     config,
     store,
     learning,
+    improvement,
     calls,
     workspaces,
     documents,
@@ -67,7 +79,7 @@ async function start(overrides: Record<string, string> = {}) {
   server = createServer(app);
   await new Promise<void>((r) => server!.listen(0, r));
   const base = `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
-  return { base, store, calls, documents, workspaces };
+  return { base, store, calls, documents, workspaces, improvement, llm };
 }
 
 const session = '11111111-2222-4333-8444-555555555555';
@@ -199,6 +211,43 @@ describe('HTTP API', () => {
     expect((await ok.json()).version).toBe(2);
   });
 
+  it('shows why a demo version went live without repeating the call it came from', async () => {
+    const { base, store } = await start();
+    await fetch(`${base}/api/prompt/versions`); // seeds version 1
+    const added = { id: 'g1', text: 'Thank the caller first.', addedInVersion: 2, rationale: '' };
+    const change = { action: 'add' as const, added, summary: 'Added' };
+    const side = (pass: boolean) => ({ reply: 'Thanks Ann Lee, your bill is wrong.', pass, why: 'It thanked Ann Lee.' });
+    const fixed = { reply: 'Fifteen dollars.', pass: true, why: 'Right.' };
+    await store.createTrial(DEMO_WORKSPACE_ID, {
+      trialId: 't1',
+      source: 'call',
+      callId: 'secret-call',
+      goal: { criterion: 'acknowledged_first' },
+      change,
+      status: 'shipped',
+      waitingFor: null,
+      reason: null,
+      progress: null,
+      result: { problem: { kind: 'fix', label: 'x', before: side(false), after: side(true) }, tests: [{ question: 'How much?', before: fixed, after: fixed }], requests: 1 },
+      toVersion: 2,
+      createdAt: new Date(),
+    });
+    await store.insertVersion(DEMO_WORKSPACE_ID, {
+      version: 2,
+      parentVersion: 1,
+      kind: 'learned',
+      summary: 'Added',
+      guidelines: [added],
+      change,
+      triggeredByCallId: null,
+      scoreBefore: 70,
+      trialId: 't1',
+    });
+    const body = await (await fetch(`${base}/api/prompt/versions`)).text();
+    expect(body).not.toMatch(/Ann Lee|secret-call/);
+    expect(JSON.parse(body)[0].trial.result).toMatchObject({ problem: { before: { pass: false }, after: { pass: true } }, tests: [{ question: 'How much?' }] });
+  });
+
   it('protects the deep health check', async () => {
     const { base } = await start({ HEALTH_TOKEN: 'health-secret' });
     expect((await fetch(`${base}/api/health/deep`)).status).toBe(401);
@@ -265,6 +314,16 @@ describe('workspaces over HTTP', () => {
         ['POST', '/api/calls'],
         ['GET', '/api/prompt/versions'],
         ['POST', '/api/workspace/messages'],
+        ['GET', '/api/workspace/improve'],
+        ['POST', `/api/workspace/gaps/${session}/answer`],
+        ['DELETE', `/api/workspace/gaps/${session}`],
+        ['POST', '/api/workspace/tests/draft'],
+        ['POST', '/api/workspace/tests/approve'],
+        ['DELETE', `/api/workspace/tests/${session}`],
+        ['POST', '/api/workspace/trials'],
+        ['POST', `/api/workspace/trials/${session}/run`],
+        ['DELETE', `/api/workspace/trials/${session}`],
+        ['POST', '/api/workspace/undo'],
       ]) {
         const res = await fetch(`${base}${path}`, { method, headers: headers(bad) });
         expect([bad, method, path, res.status]).toEqual([bad, method, path, 404]);
@@ -290,6 +349,60 @@ describe('workspaces over HTTP', () => {
     expect(store.documents).toEqual([]);
     expect((await fetch(`${base}/api/workspace`, { method: 'DELETE', headers: headers(credential, session, from('DE')) })).status).toBe(200);
     expect(store.workspaces.size).toBe(0);
+  });
+
+  /** A workspace whose last call asked something the document doesn't answer. */
+  const withGap = async () => {
+    const t = await start();
+    const { credential, body } = await create(t.base);
+    const id = body.workspace.workspaceId;
+    await upload(t.base, credential, 'a.txt', 'Our shop opens at nine every day.');
+    await t.documents.idle();
+    const turns: TranscriptTurn[] = [
+      { index: 1, speaker: 'customer', text: 'Do you ship to Canada?', atMs: 0 },
+      { index: 2, speaker: 'agent', text: 'No idea.', atMs: 1, grounding: 'unknown' },
+    ];
+    await t.improvement.logGaps(id, 'c', turns, []);
+    const [gap] = await t.store.listGaps(id);
+    const send = (path: string, method: string, payload?: unknown, region = from('US')) =>
+      fetch(`${t.base}/api/workspace/${path}`, {
+        method,
+        headers: { ...headers(credential, session, region), 'Content-Type': 'application/json' },
+        ...(payload ? { body: JSON.stringify(payload) } : {}),
+      });
+    return { ...t, credential, id, gap, send };
+  };
+
+  it('makes no model request for an owner in a restricted country, but still lets them tidy up', async () => {
+    const { store, llm, id, gap, send } = await withGap();
+    let asked = 0;
+    llm.generateJson = async () => (asked++, {}) as never;
+    for (const region of [from('DE'), from('CN'), {}]) {
+      for (const [path, payload] of [
+        [`gaps/${gap.gapId}/answer`, { answer: 'Yes.' }],
+        ['tests/draft', {}],
+        ['trials', { text: 'Thank the caller first, then answer.' }],
+        [`trials/${session}/run`, {}],
+      ] as const)
+        expect([path, (await send(path, 'POST', payload, region)).status]).toEqual([path, 451]);
+    }
+    expect([asked, llm.histories.length, (await store.listGaps(id))[0].answer]).toEqual([0, 0, null]);
+    expect((await send('improve', 'GET', undefined, from('DE'))).status).toBe(200);
+    expect((await send(`gaps/${gap.gapId}`, 'DELETE', undefined, from('DE'))).status).toBe(200);
+  });
+
+  it('takes the owner’s answer, and asks for tests before it tries a guideline', async () => {
+    const { base, credential, gap, send } = await withGap();
+    expect((await read(base, credential)).openGaps).toBe(1);
+    expect(await (await send(`gaps/${gap.gapId}/answer`, 'POST', { answer: 'Yes, it takes a week.' })).json()).toMatchObject({ answer: 'Yes, it takes a week.' });
+    expect(await read(base, credential)).toMatchObject({ openGaps: 0, documents: [{ kind: 'text' }, { kind: 'answers', status: 'ready' }] });
+
+    const refused = await send('trials', 'POST', { text: 'Give everyone a free bike.' });
+    expect([refused.status, await refused.json()]).toMatchObject([422, { code: 'CHANGE_REFUSED', detail: expect.stringMatching(/offers/) }]);
+    expect(await (await send('trials', 'POST', { text: 'Thank the caller first, then answer.' })).json()).toMatchObject({ code: 'TESTS_NEEDED' });
+    expect((await send('tests/approve', 'POST', { testIds: ['x'] })).status).toBe(400);
+    expect(await (await send('tests/approve', 'POST', { testIds: [session] })).json()).toEqual({ approved: 0 });
+    expect((await send('undo', 'POST', {})).status).toBe(409);
   });
 
   it('limits file type, size, number of files and number of workspaces', async () => {

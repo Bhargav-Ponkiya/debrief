@@ -11,6 +11,7 @@ const ResultPage = lazy(() => import('./pages/ResultPage').then((m) => ({ defaul
 const HistoryPage = lazy(() => import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage })));
 const SetupPage = lazy(() => import('./pages/SetupPage').then((m) => ({ default: m.SetupPage })));
 const WorkspacePage = lazy(() => import('./pages/WorkspacePage').then((m) => ({ default: m.WorkspacePage })));
+const ImprovePage = lazy(() => import('./pages/ImprovePage').then((m) => ({ default: m.ImprovePage })));
 const HowItWorks = lazy(() => import('./pages/HowItWorks').then((m) => ({ default: m.HowItWorks })));
 
 function NotFound() {
@@ -52,6 +53,7 @@ export function App() {
             <Route path="calls/:callId" element={<ResultPage />} />
             <Route path="setup" element={<SetupPage />} />
             <Route path="w/:workspaceId" element={<WorkspacePage />} />
+            <Route path="w/:workspaceId/improve" element={<ImprovePage />} />
             <Route path="w/:workspaceId/call" element={<CallPage />} />
             <Route path="w/:workspaceId/calls/:callId" element={<ResultPage />} />
             <Route path="history" element={<HistoryPage />} />

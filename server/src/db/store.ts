@@ -16,7 +16,12 @@ import type {
   GuidelineChange,
   LearningOutcome,
   Scorecard,
+  TestKind,
   TranscriptTurn,
+  TrialGoal,
+  TrialResult,
+  TrialStatus,
+  TrialWait,
   TurnMetrics,
 } from '@debrief/shared';
 
@@ -65,6 +70,49 @@ export interface StoredMessage {
   createdAt: Date;
 }
 
+/** A question the documents couldn't answer, on the owner's to-do list. */
+export interface StoredGap {
+  gapId: string;
+  question: string;
+  /** The latest calls that raised it. */
+  callIds: string[];
+  times: number;
+  createdAt: Date;
+  lastAskedAt: Date;
+  answer: string | null;
+  /** The document that holds the answer. */
+  documentId: string | null;
+}
+
+export interface StoredTest {
+  testId: string;
+  kind: TestKind;
+  question: string;
+  expected: string | null;
+  quote: string | null;
+  source: string | null;
+  documentId: string | null;
+  passageId: string | null;
+  approved: boolean;
+  createdAt: Date;
+}
+
+/** One proposed guideline change and what came of replaying it. */
+export interface StoredTrial {
+  trialId: string;
+  source: 'call' | 'owner';
+  callId: string | null;
+  goal: TrialGoal;
+  change: GuidelineChange;
+  status: TrialStatus;
+  waitingFor: TrialWait | null;
+  reason: string | null;
+  progress: { done: number; total: number } | null;
+  result: TrialResult | null;
+  toVersion: number | null;
+  createdAt: Date;
+}
+
 export interface StoredCall {
   workspaceId: string;
   callId: string;
@@ -95,6 +143,8 @@ export interface StoredVersion {
   change: GuidelineChange | null;
   triggeredByCallId: string | null;
   scoreBefore: number | null;
+  /** The replay that let it go live. Absent on versions from before replays existed. */
+  trialId?: string;
   createdAt: Date;
 }
 
@@ -107,6 +157,8 @@ export type NewCall = Pick<StoredCall, 'callId' | 'sessionId' | 'ipHash' | 'room
 export type CallPatch = Partial<Omit<StoredCall, 'callId' | 'workspaceId'>>;
 export type WorkspacePatch = Partial<Pick<StoredWorkspace, 'expiresAt' | 'vectors' | 'name'>>;
 export type DocumentPatch = Partial<Omit<StoredDocument, 'documentId'>>;
+export type GapPatch = Partial<Omit<StoredGap, 'gapId'>>;
+export type TrialPatch = Partial<Omit<StoredTrial, 'trialId'>>;
 export interface PassageHit {
   passageId: string;
   score: number;
@@ -122,19 +174,41 @@ export interface TenantStore {
   getDocument(workspaceId: string, documentId: string): Promise<StoredDocument | null>;
   listDocuments(workspaceId: string): Promise<StoredDocument[]>;
   updateDocument(workspaceId: string, documentId: string, patch: DocumentPatch): Promise<void>;
-  /** Deletes a document and its passages. False if this workspace has no such document. */
+  /** Deletes a document with its passages and tests, and reopens the questions it answered. False if this workspace has no such document. */
   deleteDocument(workspaceId: string, documentId: string): Promise<boolean>;
 
   insertPassages(workspaceId: string, passages: StoredPassage[]): Promise<void>;
+  /** Swaps all passages of a document for new ones. */
+  replacePassages(workspaceId: string, documentId: string, passages: StoredPassage[]): Promise<void>;
   /** All passages, or only the given ids, in reading order. */
   listPassages(workspaceId: string, passageIds?: string[]): Promise<StoredPassage[]>;
   passagesWithoutVector(workspaceId: string): Promise<StoredPassage[]>;
-  setVectors(workspaceId: string, vectors: Array<{ passageId: string; vector: number[] }>): Promise<void>;
+  /** Only where the text is still the one the vector was made from: the owner may have edited it meanwhile. */
+  setVectors(workspaceId: string, vectors: Array<{ passageId: string; text: string; vector: number[] }>): Promise<void>;
   searchPassages(workspaceId: string, vector: number[], limit: number): Promise<PassageHit[]>;
 
   createMessage(workspaceId: string, message: StoredMessage): Promise<void>;
   listMessages(workspaceId: string, limit: number): Promise<StoredMessage[]>;
   deleteMessage(workspaceId: string, messageId: string): Promise<boolean>;
+
+  createGap(workspaceId: string, gap: StoredGap): Promise<void>;
+  /** Newest first. */
+  listGaps(workspaceId: string): Promise<StoredGap[]>;
+  updateGap(workspaceId: string, gapId: string, patch: GapPatch): Promise<void>;
+  deleteGap(workspaceId: string, gapId: string): Promise<boolean>;
+
+  insertTests(workspaceId: string, tests: StoredTest[]): Promise<void>;
+  listTests(workspaceId: string): Promise<StoredTest[]>;
+  /** How many of the given tests this workspace has. */
+  approveTests(workspaceId: string, testIds: string[]): Promise<number>;
+  deleteTest(workspaceId: string, testId: string): Promise<boolean>;
+
+  createTrial(workspaceId: string, trial: StoredTrial): Promise<void>;
+  getTrial(workspaceId: string, trialId: string): Promise<StoredTrial | null>;
+  /** Newest first. */
+  listTrials(workspaceId: string, limit: number): Promise<StoredTrial[]>;
+  updateTrial(workspaceId: string, trialId: string, patch: TrialPatch): Promise<void>;
+  deleteTrial(workspaceId: string, trialId: string): Promise<boolean>;
 
   createCall(workspaceId: string, call: NewCall): Promise<StoredCall>;
   getCall(workspaceId: string, callId: string): Promise<StoredCall | null>;
@@ -159,6 +233,12 @@ export interface PlatformStore {
   failStaleCalls(olderThan: Date): Promise<number>;
   /** Documents left `processing` by a crash or restart. */
   failStaleDocuments(olderThan: Date): Promise<number>;
+  /** Replays cut off by a crash or restart, with the workspace each belongs to. */
+  runningTrials(): Promise<Array<{ workspaceId: string; trialId: string }>>;
+  /** Takes `amount` from a daily allowance in one step. False, and nothing taken, if that would pass `max`. */
+  reserve(key: string, day: string, amount: number, max: number): Promise<boolean>;
+  release(key: string, day: string, amount: number): Promise<void>;
+  used(key: string, day: string): Promise<number>;
   /** Makes sure vector search can run. Resolves once the index answers queries. */
   ensureVectorIndex(): Promise<void>;
   ping(): Promise<void>;
@@ -182,6 +262,16 @@ export const blankCall = (workspaceId: string, c: NewCall): StoredCall => ({
   learning: null,
   error: null,
 });
+
+/** What has to change to turn one list of passages into another. A passage with the same words is kept, with its vector. */
+export function comparePassages(old: StoredPassage[], next: StoredPassage[]) {
+  const same = (a: StoredPassage, b: StoredPassage) => a.passageId === b.passageId && a.text === b.text && a.label === b.label;
+  return {
+    gone: old.filter((o) => !next.some((n) => same(o, n))).map((o) => o.passageId),
+    fresh: next.filter((n) => !old.some((o) => same(o, n))),
+    kept: next.filter((n) => old.some((o) => same(o, n))).map(({ passageId, ord }) => ({ passageId, ord })),
+  };
+}
 
 const byReadingOrder = (a: StoredPassage, b: StoredPassage) => a.documentId.localeCompare(b.documentId) || a.ord - b.ord;
 
@@ -207,6 +297,10 @@ export class MemoryStore implements Store {
   messages: Array<Owned<StoredMessage>> = [];
   calls: StoredCall[] = [];
   versions: Array<Owned<StoredVersion>> = [];
+  gaps: Array<Owned<StoredGap>> = [];
+  tests: Array<Owned<StoredTest>> = [];
+  trials: Array<Owned<StoredTrial>> = [];
+  usage = new Map<string, number>();
 
   async createWorkspace(ws: StoredWorkspace) {
     this.workspaces.set(ws.workspaceId, structuredClone(ws));
@@ -227,6 +321,9 @@ export class MemoryStore implements Store {
     this.messages = this.messages.filter(keep);
     this.calls = this.calls.filter(keep);
     this.versions = this.versions.filter(keep);
+    this.gaps = this.gaps.filter(keep);
+    this.tests = this.tests.filter(keep);
+    this.trials = this.trials.filter(keep);
   }
   async countWorkspaces(f?: { since: Date; ipHash: string }) {
     return [...this.workspaces.values()].filter((w) => !f || (w.ipHash === f.ipHash && w.createdAt >= f.since)).length;
@@ -254,6 +351,8 @@ export class MemoryStore implements Store {
     const found = this.documents.some(mine);
     this.documents = this.documents.filter((d) => !mine(d));
     this.passages = this.passages.filter((p) => !mine(p));
+    this.tests = this.tests.filter((t) => t.workspaceId !== ws || t.documentId !== id);
+    for (const g of this.gaps) if (g.workspaceId === ws && g.documentId === id) Object.assign(g, REOPENED);
     return found;
   }
   async failStaleDocuments(olderThan: Date) {
@@ -265,6 +364,14 @@ export class MemoryStore implements Store {
   async insertPassages(workspaceId: string, passages: StoredPassage[]) {
     this.passages.push(...passages.map((p) => ({ ...p, workspaceId })));
   }
+  async replacePassages(ws: string, documentId: string, passages: StoredPassage[]) {
+    const old = this.passages.filter((p) => p.workspaceId === ws && p.documentId === documentId);
+    const { gone, fresh, kept } = comparePassages(old, passages);
+    this.passages = this.passages.filter((p) => p.workspaceId !== ws || !gone.includes(p.passageId));
+    for (const p of this.passages) if (p.workspaceId === ws) Object.assign(p, kept.find((k) => k.passageId === p.passageId) ?? {});
+    this.tests = this.tests.filter((t) => t.workspaceId !== ws || !t.passageId || !gone.includes(t.passageId));
+    await this.insertPassages(ws, fresh);
+  }
   async listPassages(ws: string, ids?: string[]) {
     return this.passages
       .filter((p) => p.workspaceId === ws && (!ids || ids.includes(p.passageId)))
@@ -274,9 +381,9 @@ export class MemoryStore implements Store {
   async passagesWithoutVector(ws: string) {
     return this.passages.filter((p) => p.workspaceId === ws && !p.vector).map(({ vector: _v, ...p }) => strip(p));
   }
-  async setVectors(ws: string, vectors: Array<{ passageId: string; vector: number[] }>) {
+  async setVectors(ws: string, vectors: Array<{ passageId: string; text: string; vector: number[] }>) {
     for (const v of vectors) {
-      const p = this.passages.find((x) => x.workspaceId === ws && x.passageId === v.passageId);
+      const p = this.passages.find((x) => x.workspaceId === ws && x.passageId === v.passageId && x.text === v.text);
       if (p) p.vector = v.vector;
     }
   }
@@ -303,6 +410,82 @@ export class MemoryStore implements Store {
     const before = this.messages.length;
     this.messages = this.messages.filter((m) => m.workspaceId !== ws || m.messageId !== id);
     return this.messages.length < before;
+  }
+
+  async createGap(workspaceId: string, gap: StoredGap) {
+    this.gaps.push({ ...structuredClone(gap), workspaceId });
+  }
+  async listGaps(ws: string) {
+    return this.gaps
+      .filter((g) => g.workspaceId === ws)
+      .sort((a, b) => b.lastAskedAt.getTime() - a.lastAskedAt.getTime())
+      .map(strip);
+  }
+  async updateGap(ws: string, id: string, patch: GapPatch) {
+    const g = this.gaps.find((x) => x.workspaceId === ws && x.gapId === id);
+    if (g) Object.assign(g, structuredClone(patch));
+  }
+  async deleteGap(ws: string, id: string) {
+    const before = this.gaps.length;
+    this.gaps = this.gaps.filter((g) => g.workspaceId !== ws || g.gapId !== id);
+    return this.gaps.length < before;
+  }
+
+  async insertTests(workspaceId: string, tests: StoredTest[]) {
+    this.tests.push(...tests.map((t) => ({ ...structuredClone(t), workspaceId })));
+  }
+  async listTests(ws: string) {
+    return this.tests.filter((t) => t.workspaceId === ws).map(strip);
+  }
+  async approveTests(ws: string, ids: string[]) {
+    const mine = this.tests.filter((t) => t.workspaceId === ws && ids.includes(t.testId));
+    for (const t of mine) t.approved = true;
+    return mine.length;
+  }
+  async deleteTest(ws: string, id: string) {
+    const before = this.tests.length;
+    this.tests = this.tests.filter((t) => t.workspaceId !== ws || t.testId !== id);
+    return this.tests.length < before;
+  }
+
+  async createTrial(workspaceId: string, trial: StoredTrial) {
+    this.trials.push({ ...structuredClone(trial), workspaceId });
+  }
+  async getTrial(ws: string, id: string) {
+    const t = this.trials.find((x) => x.workspaceId === ws && x.trialId === id);
+    return t ? strip(t) : null;
+  }
+  async listTrials(ws: string, limit: number) {
+    return this.trials
+      .filter((t) => t.workspaceId === ws)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, limit)
+      .map(strip);
+  }
+  async updateTrial(ws: string, id: string, patch: TrialPatch) {
+    const t = this.trials.find((x) => x.workspaceId === ws && x.trialId === id);
+    if (t) Object.assign(t, structuredClone(patch));
+  }
+  async deleteTrial(ws: string, id: string) {
+    const before = this.trials.length;
+    this.trials = this.trials.filter((t) => t.workspaceId !== ws || t.trialId !== id);
+    return this.trials.length < before;
+  }
+  async runningTrials() {
+    return this.trials.filter((t) => t.status === 'running').map(({ workspaceId, trialId }) => ({ workspaceId, trialId }));
+  }
+
+  async reserve(key: string, day: string, amount: number, max: number) {
+    const next = (this.usage.get(`${day} ${key}`) ?? 0) + amount;
+    if (next > max) return false;
+    this.usage.set(`${day} ${key}`, next);
+    return true;
+  }
+  async release(key: string, day: string, amount: number) {
+    this.usage.set(`${day} ${key}`, (this.usage.get(`${day} ${key}`) ?? 0) - amount);
+  }
+  async used(key: string, day: string) {
+    return this.usage.get(`${day} ${key}`) ?? 0;
   }
 
   async createCall(ws: string, c: NewCall) {
@@ -381,4 +564,5 @@ function strip<T extends { workspaceId: string }>(x: T): Omit<T, 'workspaceId'> 
   return rest;
 }
 
+export const REOPENED = { answer: null, documentId: null } as const satisfies GapPatch;
 export const STALE_DOCUMENT = { status: 'failed', stage: null, error: { code: 'PROCESSING_INTERRUPTED' } } as const satisfies DocumentPatch;

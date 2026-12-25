@@ -4,7 +4,7 @@
  * The reviewer model may propose ONE change per call: add, replace or remove a short
  * behavioural guideline. A proposal is applied only if every deterministic check passes.
  */
-import type { Guideline, GuidelineChange, TranscriptTurn } from '@debrief/shared';
+import type { CriterionId, Guideline, GuidelineChange, TranscriptTurn } from '@debrief/shared';
 
 export interface LearningLimits {
   maxGuidelines: number;
@@ -16,6 +16,8 @@ export interface Proposal {
   text?: string;
   targetId?: string;
   rationale?: string;
+  /** The failed criterion this is meant to fix. */
+  fixes?: CriterionId;
 }
 
 /** Phrases that try to steer the model rather than describe a conversation. */
@@ -46,7 +48,7 @@ export function renderTranscript(turns: TranscriptTurn[]): string {
     .map((t) => {
       const ts = `${Math.floor(t.atMs / 1000)}s`;
       const text = t.speaker === 'customer' ? sanitizeCustomerText(t.text) : t.text;
-      return `[${ts}] ${t.speaker === 'agent' ? 'AGENT' : 'CUSTOMER'}${t.interrupted ? ' (cut off)' : ''}: ${text}`;
+      return `[${ts}] ${t.speaker === 'agent' ? 'AGENT' : 'CUSTOMER'}${t.interrupted ? ' (cut off)' : ''}${t.grounding === 'unknown' ? ` (DECLINED, turn ${t.index})` : ''}: ${text}`;
     })
     .join('\n');
 }
@@ -143,9 +145,19 @@ export function applyProposal(
     return { ok: true, change: { action: 'replace', added, removed: target, summary: `Replaced a guideline: “${text}”` }, next };
   }
   if (current.length >= limits.maxGuidelines) {
-    return { ok: false, reason: `The guideline list is full (${limits.maxGuidelines}); the reviewer must replace one instead.` };
+    return { ok: false, reason: `The guideline list is full (${limits.maxGuidelines}), so another one has to go first.` };
   }
   return { ok: true, change: { action: 'add', added, summary: `Added: “${text}”` }, next: [...current, added] };
+}
+
+/** A stored change applied to the guidelines of today, which may have moved on since. Null if it no longer fits. */
+export function reapply(current: Guideline[], change: GuidelineChange, maxGuidelines: number): Guideline[] | null {
+  const { added, removed } = change;
+  if (added && current.some((g) => g.id === added.id)) return null;
+  if (removed && !current.some((g) => g.id === removed.id)) return null;
+  if (removed) return current.flatMap((g) => (g.id !== removed.id ? [g] : added ? [added] : []));
+  if (!added || current.length >= maxGuidelines) return null;
+  return [...current, added];
 }
 
 export interface RollbackCheck {

@@ -42,6 +42,7 @@ export function ResultPage() {
   useEffect(() => {
     document.title = 'Call review · Debrief';
     let stop = false;
+    let testing = false;
     const startedAt = Date.now();
     const poll = async () => {
       while (!stop) {
@@ -50,14 +51,16 @@ export function ResultPage() {
           if (stop) return;
           setCall(c);
           // The score is saved a moment before the decision about learning from the call.
-          if (c.status === 'failed' || (c.status === 'complete' && c.learning)) return;
+          if (c.status === 'failed' || (c.status === 'complete' && c.learning && c.learning.kind !== 'testing')) return;
+          testing = c.learning?.kind === 'testing';
         } catch (err) {
           if (!stop) setError(err instanceof ApiError ? err : new ApiError('INTERNAL', 0));
           return;
         }
         if (Date.now() - startedAt > 20_000) setSlow(true);
-        if (Date.now() - startedAt > 90_000) return;
-        await new Promise((r) => setTimeout(r, 1500));
+        // A test run takes about a minute, and longer when others are ahead of it.
+        if (Date.now() - startedAt > (testing ? 600_000 : 90_000)) return;
+        await new Promise((r) => setTimeout(r, testing ? 3000 : 1500));
       }
     };
     void poll();
@@ -129,7 +132,7 @@ export function ResultPage() {
           </div>
         </div>
       ) : (
-        call && <Review call={call} credential={credential} />
+        call && <Review call={call} credential={credential} workspaceId={workspaceId} />
       )}
     </div>
   );

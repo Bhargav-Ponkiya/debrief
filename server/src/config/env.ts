@@ -40,6 +40,8 @@ export interface Config {
     maxGuidelineChars: number;
     cooldownMinutes: number;
   };
+  /** Replays that prove a guideline before it goes live. */
+  replay: { requestsPerDay: number; runsPerOwnerDay: number; runsPerDemoDay: number; gapMs: number };
   /** Live calls only where the free AI plan may be used (shared/src/region.ts). Turn off only with a paid Gemini plan. */
   region: { gate: boolean; publicKey: string };
   secrets: { healthToken: string | null; adminToken: string | null; ipHashSalt: string };
@@ -182,6 +184,12 @@ export function loadConfig(env: Env = process.env): Config {
       maxGuidelines: r.int('MAX_GUIDELINES', 8, 1, 30),
       maxGuidelineChars: r.int('MAX_GUIDELINE_CHARS', 240, 40, 1000),
       cooldownMinutes: r.int('LEARNING_COOLDOWN_MINUTES', 10, 0, 1440),
+    },
+    replay: {
+      requestsPerDay: r.int('REPLAY_REQUESTS_PER_DAY', 300, 0, 100000),
+      runsPerOwnerDay: r.int('REPLAYS_PER_OWNER_DAY', 4, 0, 1000),
+      runsPerDemoDay: r.int('REPLAYS_PER_DEMO_DAY', 4, 0, 1000),
+      gapMs: r.int('REPLAY_GAP_MS', 1500, 0, 60000),
     },
     region: { gate: regionGate, publicKey: isProd ? REGION_PUBLIC_KEY : DEV_REGION_KEYS.public },
     secrets: {

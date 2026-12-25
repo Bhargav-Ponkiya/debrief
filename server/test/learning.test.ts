@@ -141,77 +141,73 @@ function card(score: number, judgedFail = true): Scorecard {
   };
 }
 
-describe('LearningService (global, guarded)', () => {
+describe('LearningService (guarded)', () => {
   const settings = { enabled: true, maxGuidelines: 8, maxGuidelineChars: 240, cooldownMinutes: 10 };
   const proposal = { action: 'add' as const, text: 'Acknowledge the specific problem before asking for details.', rationale: 'skipped acknowledgement' };
-
-  it('applies one change, then honours the cooldown', async () => {
+  const other = { ...proposal, text: 'Confirm the outcome out loud before closing the call.' };
+  const setUp = async (cooldownMinutes = 10) => {
     const store = new MemoryStore();
-    const svc = new LearningService(store, settings, logger);
+    const svc = new LearningService(store, { ...settings, cooldownMinutes }, logger);
     await svc.seedIfEmpty(WS);
-    const first = await svc.consider({ workspaceId: WS, callId: 'c1', promptVersion: 1, scorecard: card(60), proposal, turns });
-    expect(first.kind).toBe('applied');
+    const consider = async (promptVersion: number, p: typeof proposal = proposal, scorecard = card(60)) => {
+      const out = await svc.consider({ workspaceId: WS, promptVersion, scorecard, proposal: p, turns });
+      return 'kind' in out ? { reason: out.reason, change: null, criterion: null } : { reason: null, ...out };
+    };
+    const learn = async (baseVersion: number, p = proposal) =>
+      svc.ship({ workspaceId: WS, baseVersion, change: (await consider(baseVersion, p)).change!, trialId: 't', callId: 'c1', score: 60 });
+    return { store, svc, consider, learn };
+  };
+
+  it('only proposes: nothing goes live until it is shipped', async () => {
+    const { svc, consider } = await setUp();
+    const found = await consider(1);
+    expect(found).toMatchObject({ criterion: 'acknowledged_first', change: { action: 'add' } });
+    expect(await svc.current(WS)).toMatchObject({ version: 1, guidelines: [] });
+  });
+
+  it('ships one change, then honours the cooldown', async () => {
+    const { svc, consider, learn } = await setUp();
+    expect(await learn(1)).toMatchObject({ version: 2, kind: 'learned', trialId: 't', guidelines: [{ addedInVersion: 2 }] });
     expect((await svc.current(WS)).version).toBe(2);
-    const second = await svc.consider({
-      workspaceId: WS,
-      callId: 'c2',
-      promptVersion: 2,
-      scorecard: card(60),
-      proposal: { ...proposal, text: 'Confirm the outcome out loud before closing the call.' },
-      turns,
-    });
-    expect(second.kind).toBe('skipped');
-    if (second.kind === 'skipped') expect(second.reason).toMatch(/rate-limited/);
+    expect((await consider(2, other)).reason).toMatch(/rate-limited/);
   });
 
-  it('leaves good calls and timing-only failures alone', async () => {
-    const svc = new LearningService(new MemoryStore(), settings, logger);
-    await svc.seedIfEmpty(WS);
-    expect((await svc.consider({ workspaceId: WS, callId: 'c', promptVersion: 1, scorecard: card(95), proposal, turns })).kind).toBe('skipped');
-    const timing = await svc.consider({ workspaceId: WS, callId: 'c', promptVersion: 1, scorecard: card(70, false), proposal, turns });
-    expect(timing.kind === 'skipped' && timing.reason).toMatch(/timing/);
+  it('leaves good calls, timing-only failures and missing facts alone', async () => {
+    const { consider } = await setUp();
+    expect((await consider(1, proposal, card(95))).reason).toMatch(/nothing needs changing/);
+    expect((await consider(1, proposal, card(70, false))).reason).toMatch(/timing/);
+    const lacked = card(60);
+    lacked.criteria[1].cause = 'missing_fact';
+    expect((await consider(1, proposal, lacked)).reason).toMatch(/lacked a fact/);
   });
 
-  it('does not apply a review made against an older version', async () => {
-    const svc = new LearningService(new MemoryStore(), { ...settings, cooldownMinutes: 0 }, logger);
-    await svc.seedIfEmpty(WS);
-    await svc.consider({ workspaceId: WS, callId: 'c1', promptVersion: 1, scorecard: card(60), proposal, turns });
-    const stale = await svc.consider({
-      workspaceId: WS,
-      callId: 'c2',
-      promptVersion: 1,
-      scorecard: card(60),
-      proposal: { ...proposal, text: 'Confirm the outcome out loud before closing the call.' },
-      turns,
-    });
-    expect(stale.kind).toBe('skipped');
+  it('does not use a review or a test made against an older version', async () => {
+    const { svc, consider, learn } = await setUp(0);
+    const { change } = await consider(1, other);
+    await learn(1);
+    expect((await consider(1, other)).reason).toMatch(/already moved/);
+    expect(await svc.ship({ workspaceId: WS, baseVersion: 1, change: change!, trialId: 't2', callId: null, score: null })).toBeNull();
+    expect((await svc.current(WS)).version).toBe(2);
   });
 
   it('rolls back automatically when a change makes scores clearly worse', async () => {
-    const store = new MemoryStore();
-    const svc = new LearningService(store, { ...settings, cooldownMinutes: 0 }, logger);
-    await svc.seedIfEmpty(WS);
+    const { store, svc, learn } = await setUp(0);
     const scored = async (v: number, score: number, id: string) => {
       await store.createCall(WS, { callId: id, sessionId: 's', ipHash: 'h', roomName: 'r', promptVersion: v });
       await store.updateCall(WS, id, { status: 'complete', scorecard: card(score) });
     };
     await scored(1, 90, 'a');
     await scored(1, 90, 'b');
-    await svc.consider({ workspaceId: WS, callId: 'b', promptVersion: 1, scorecard: card(60), proposal, turns });
+    await learn(1);
     for (const id of ['x', 'y', 'z']) await scored(2, 70, id);
     const out = await svc.checkAutoRollback(WS);
     expect(out?.kind).toBe('rolled_back');
-    const cur = await svc.current(WS);
-    expect(cur.version).toBe(3);
-    expect(cur.kind).toBe('rollback');
-    expect(cur.guidelines).toEqual([]);
+    expect(await svc.current(WS)).toMatchObject({ version: 3, kind: 'rollback', guidelines: [] });
   });
 
   it('manual rollback appends a new version and keeps history', async () => {
-    const store = new MemoryStore();
-    const svc = new LearningService(store, { ...settings, cooldownMinutes: 0 }, logger);
-    await svc.seedIfEmpty(WS);
-    await svc.consider({ workspaceId: WS, callId: 'c1', promptVersion: 1, scorecard: card(60), proposal, turns });
+    const { store, svc, learn } = await setUp(0);
+    await learn(1);
     const v = await svc.manualRollback(WS, 1);
     expect(v.version).toBe(3);
     expect((await store.listVersions(WS, 10)).map((x) => x.version)).toEqual([3, 2, 1]);

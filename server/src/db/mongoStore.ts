@@ -2,19 +2,26 @@ import mongoose from 'mongoose';
 import { DEMO_WORKSPACE_ID } from '@debrief/shared';
 import { CallModel } from './models';
 import {
+  REOPENED,
   STALE_DOCUMENT,
   blankCall,
   type CallPatch,
   type DocumentPatch,
+  type GapPatch,
   type NewCall,
   type PassageHit,
   type Store,
   type StoredCall,
   type StoredDocument,
+  type StoredGap,
   type StoredMessage,
+  comparePassages,
   type StoredPassage,
+  type StoredTest,
+  type StoredTrial,
   type StoredVersion,
   type StoredWorkspace,
+  type TrialPatch,
   type VersionStats,
   type WorkspacePatch,
 } from './store';
@@ -81,6 +88,19 @@ export class MongoStore implements Store {
     return this.col<Owned<StoredVersion>>('workspaceversions');
   }
 
+  private get gaps() {
+    return this.col<Owned<StoredGap>>('gaps');
+  }
+  private get tests() {
+    return this.col<Owned<StoredTest>>('tests');
+  }
+  private get trials() {
+    return this.col<Owned<StoredTrial>>('trials');
+  }
+  private get usage() {
+    return this.col<{ key: string; day: string; used: number; createdAt: Date }>('usage');
+  }
+
   /** Indexes, plus the one-time move of data that predates workspaces into the demo workspace. Safe to repeat. */
   private async prepare(): Promise<void> {
     await Promise.all([
@@ -91,6 +111,13 @@ export class MongoStore implements Store {
       this.passages.createIndex({ workspaceId: 1, documentId: 1, ord: 1 }),
       this.messages.createIndex({ workspaceId: 1, createdAt: -1 }),
       this.versions.createIndex({ workspaceId: 1, version: 1 }, { unique: true }),
+      this.gaps.createIndex({ workspaceId: 1, gapId: 1 }, { unique: true }),
+      this.tests.createIndex({ workspaceId: 1, testId: 1 }, { unique: true }),
+      this.trials.createIndex({ workspaceId: 1, trialId: 1 }, { unique: true }),
+      // A replay quotes what a caller said, so it goes when the call does.
+      this.trials.createIndex({ createdAt: 1 }, { expireAfterSeconds: 30 * 24 * 3600 }),
+      this.usage.createIndex({ key: 1, day: 1 }, { unique: true }),
+      this.usage.createIndex({ createdAt: 1 }, { expireAfterSeconds: 3 * 24 * 3600 }),
     ]);
     await CallModel.updateMany({ workspaceId: { $exists: false } }, { $set: { workspaceId: DEMO_WORKSPACE_ID } });
     // The old collection is copied, not changed, so the previous release still works after a rollback.
@@ -124,7 +151,7 @@ export class MongoStore implements Store {
   }
   async deleteWorkspace(workspaceId: string): Promise<void> {
     // The workspace record goes last, so an interrupted clean-up is found and finished by the next one.
-    await Promise.all([this.documents, this.passages, this.messages, this.versions].map((c) => c.deleteMany({ workspaceId })));
+    await Promise.all([this.documents, this.passages, this.messages, this.versions, this.gaps, this.tests, this.trials].map((c) => c.deleteMany({ workspaceId })));
     await CallModel.deleteMany({ workspaceId });
     await this.workspaces.deleteOne({ workspaceId });
   }
@@ -150,7 +177,8 @@ export class MongoStore implements Store {
     await this.documents.updateOne({ workspaceId, documentId }, { $set: patch });
   }
   async deleteDocument(workspaceId: string, documentId: string): Promise<boolean> {
-    await this.passages.deleteMany({ workspaceId, documentId });
+    await Promise.all([this.passages.deleteMany({ workspaceId, documentId }), this.tests.deleteMany({ workspaceId, documentId })]);
+    await this.gaps.updateMany({ workspaceId, documentId }, { $set: REOPENED });
     return (await this.documents.deleteOne({ workspaceId, documentId })).deletedCount === 1;
   }
   async failStaleDocuments(olderThan: Date): Promise<number> {
@@ -161,6 +189,16 @@ export class MongoStore implements Store {
 
   async insertPassages(workspaceId: string, passages: StoredPassage[]): Promise<void> {
     if (passages.length) await this.passages.insertMany(passages.map((p) => ({ ...p, workspaceId })));
+  }
+  async replacePassages(workspaceId: string, documentId: string, passages: StoredPassage[]): Promise<void> {
+    const old = await this.passages.find({ workspaceId, documentId }).project<StoredPassage>(HIDE).toArray();
+    const { gone, fresh, kept } = comparePassages(old, passages);
+    if (gone.length) {
+      await this.tests.deleteMany({ workspaceId, passageId: { $in: gone } });
+      await this.passages.deleteMany({ workspaceId, documentId, passageId: { $in: gone } });
+    }
+    if (kept.length) await this.passages.bulkWrite(kept.map(({ passageId, ord }) => ({ updateOne: { filter: { workspaceId, passageId }, update: { $set: { ord } } } })));
+    await this.insertPassages(workspaceId, fresh);
   }
   listPassages(workspaceId: string, passageIds?: string[]): Promise<StoredPassage[]> {
     return this.passages
@@ -175,11 +213,11 @@ export class MongoStore implements Store {
       .project<StoredPassage>(HIDE)
       .toArray();
   }
-  async setVectors(workspaceId: string, vectors: Array<{ passageId: string; vector: number[] }>): Promise<void> {
+  async setVectors(workspaceId: string, vectors: Array<{ passageId: string; text: string; vector: number[] }>): Promise<void> {
     if (!vectors.length) return;
     await this.passages.bulkWrite(
-      vectors.map(({ passageId, vector }) => ({
-        updateOne: { filter: { workspaceId, passageId }, update: { $set: { vector: Binary.fromFloat32Array(new Float32Array(vector)) } } },
+      vectors.map(({ passageId, text, vector }) => ({
+        updateOne: { filter: { workspaceId, passageId, text }, update: { $set: { vector: Binary.fromFloat32Array(new Float32Array(vector)) } } },
       })),
     );
   }
@@ -240,6 +278,76 @@ export class MongoStore implements Store {
   }
   async deleteMessage(workspaceId: string, messageId: string): Promise<boolean> {
     return (await this.messages.deleteOne({ workspaceId, messageId })).deletedCount === 1;
+  }
+
+  // ── gaps, tests and trials ──
+
+  async createGap(workspaceId: string, gap: StoredGap): Promise<void> {
+    await this.gaps.insertOne({ ...gap, workspaceId });
+  }
+  listGaps(workspaceId: string): Promise<StoredGap[]> {
+    return this.gaps.find({ workspaceId }).sort({ lastAskedAt: -1 }).project<StoredGap>(HIDE).toArray();
+  }
+  async updateGap(workspaceId: string, gapId: string, patch: GapPatch): Promise<void> {
+    await this.gaps.updateOne({ workspaceId, gapId }, { $set: patch });
+  }
+  async deleteGap(workspaceId: string, gapId: string): Promise<boolean> {
+    return (await this.gaps.deleteOne({ workspaceId, gapId })).deletedCount === 1;
+  }
+
+  async insertTests(workspaceId: string, tests: StoredTest[]): Promise<void> {
+    if (tests.length) await this.tests.insertMany(tests.map((t) => ({ ...t, workspaceId })));
+  }
+  listTests(workspaceId: string): Promise<StoredTest[]> {
+    return this.tests.find({ workspaceId }).sort({ createdAt: 1, _id: 1 }).project<StoredTest>(HIDE).toArray();
+  }
+  async approveTests(workspaceId: string, testIds: string[]): Promise<number> {
+    return (await this.tests.updateMany({ workspaceId, testId: { $in: testIds } }, { $set: { approved: true } })).matchedCount;
+  }
+  async deleteTest(workspaceId: string, testId: string): Promise<boolean> {
+    return (await this.tests.deleteOne({ workspaceId, testId })).deletedCount === 1;
+  }
+
+  async createTrial(workspaceId: string, trial: StoredTrial): Promise<void> {
+    await this.trials.insertOne({ ...trial, workspaceId });
+  }
+  getTrial(workspaceId: string, trialId: string): Promise<StoredTrial | null> {
+    return this.trials.findOne<StoredTrial>({ workspaceId, trialId }, { projection: HIDE });
+  }
+  listTrials(workspaceId: string, limit: number): Promise<StoredTrial[]> {
+    return this.trials.find({ workspaceId }).sort({ createdAt: -1 }).limit(limit).project<StoredTrial>(HIDE).toArray();
+  }
+  async updateTrial(workspaceId: string, trialId: string, patch: TrialPatch): Promise<void> {
+    await this.trials.updateOne({ workspaceId, trialId }, { $set: patch });
+  }
+  async deleteTrial(workspaceId: string, trialId: string): Promise<boolean> {
+    return (await this.trials.deleteOne({ workspaceId, trialId })).deletedCount === 1;
+  }
+  runningTrials(): Promise<Array<{ workspaceId: string; trialId: string }>> {
+    return this.trials.find({ status: 'running' }).project<{ workspaceId: string; trialId: string }>({ _id: 0, workspaceId: 1, trialId: 1 }).toArray();
+  }
+
+  // ── daily allowances ──
+
+  async reserve(key: string, day: string, amount: number, max: number): Promise<boolean> {
+    if (amount > max) return false;
+    const take = async (upsert: boolean) => {
+      const res = await this.usage.updateOne({ key, day, used: { $lte: max - amount } }, { $inc: { used: amount }, $setOnInsert: { createdAt: new Date() } }, { upsert });
+      return res.matchedCount + res.upsertedCount > 0;
+    };
+    try {
+      return await take(true);
+    } catch (err) {
+      if ((err as { code?: number }).code !== 11000) throw err;
+      // The record exists: either the limit is reached, or another request created it a moment ago.
+      return take(false);
+    }
+  }
+  async release(key: string, day: string, amount: number): Promise<void> {
+    await this.usage.updateOne({ key, day }, { $inc: { used: -amount } });
+  }
+  async used(key: string, day: string): Promise<number> {
+    return (await this.usage.findOne({ key, day }))?.used ?? 0;
   }
 
   // ── calls ──

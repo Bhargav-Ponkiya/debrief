@@ -7,10 +7,12 @@ interface Props {
   onRetry?: () => void;
   retryLabel?: string;
   compact?: boolean;
+  /** What exactly was wrong, when the server can say it in plain words. */
+  reason?: string;
 }
 
 /** Every failure gets a title, a plain explanation and a next step. */
-export function ErrorPanel({ code, detail, onRetry, retryLabel = 'Try again', compact }: Props) {
+export function ErrorPanel({ code, detail, onRetry, retryLabel = 'Try again', compact, reason }: Props) {
   const info = ERROR_INFO[code];
   return (
     <div role="alert" className={`card border-fail/30 ${compact ? 'p-4' : 'p-5 sm:p-6'}`}>
@@ -18,6 +20,7 @@ export function ErrorPanel({ code, detail, onRetry, retryLabel = 'Try again', co
         <AlertTriangle className="mt-0.5 shrink-0 text-fail" size={20} aria-hidden="true" />
         <div className="min-w-0 flex-1 space-y-2">
           <h2 className="font-semibold text-ink">{info.title}</h2>
+          {reason && <p className="text-sm">{reason}</p>}
           <p className="text-sm text-ink-2">{info.body}</p>
           <p className="text-sm font-medium text-ink">{info.next}</p>
           {info.freeTier && (

@@ -10,11 +10,15 @@ import {
   type CreateWorkspaceResponse,
   type DocumentDto,
   type ErrorCode,
+  type GapDto,
   type HealthResponse,
+  type ImproveDto,
   type MessageDto,
   type PromptVersionDto,
   type StartCallResponse,
   type StatusResponse,
+  type TestDto,
+  type TrialDto,
   type WorkspaceDto,
 } from '@debrief/shared';
 import { getRegion } from './region';
@@ -97,6 +101,28 @@ export const api = {
     request<{ ok: true }>(`/api/workspace/documents/${encodeURIComponent(id)}`, { method: 'DELETE', headers: inWorkspace(credential) }),
   sendMessage: (credential: string, message: { question: string; contact?: string; callId?: string | null }) =>
     request<MessageDto>('/api/workspace/messages', { method: 'POST', body: JSON.stringify(message), headers: inWorkspace(credential) }),
+  improve: (credential: string) => request<ImproveDto>('/api/workspace/improve', { headers: inWorkspace(credential) }),
+  answerGap: async (credential: string, gapId: string, answer: string) =>
+    request<GapDto>(`/api/workspace/gaps/${encodeURIComponent(gapId)}/answer`, {
+      method: 'POST',
+      body: JSON.stringify({ answer }),
+      headers: { ...(await regionHeaders()), ...inWorkspace(credential) },
+    }),
+  deleteGap: (credential: string, gapId: string) =>
+    request<{ ok: true }>(`/api/workspace/gaps/${encodeURIComponent(gapId)}`, { method: 'DELETE', headers: inWorkspace(credential) }),
+  draftTests: async (credential: string) =>
+    request<TestDto[]>('/api/workspace/tests/draft', { method: 'POST', timeoutMs: 60_000, headers: { ...(await regionHeaders()), ...inWorkspace(credential) } }),
+  approveTests: (credential: string, testIds: string[]) =>
+    request<{ approved: number }>('/api/workspace/tests/approve', { method: 'POST', body: JSON.stringify({ testIds }), headers: inWorkspace(credential) }),
+  deleteTest: (credential: string, testId: string) =>
+    request<{ ok: true }>(`/api/workspace/tests/${encodeURIComponent(testId)}`, { method: 'DELETE', headers: inWorkspace(credential) }),
+  tryChange: async (credential: string, text: string) =>
+    request<TrialDto>('/api/workspace/trials', { method: 'POST', body: JSON.stringify({ text }), headers: { ...(await regionHeaders()), ...inWorkspace(credential) } }),
+  runTrial: async (credential: string, trialId: string) =>
+    request<TrialDto>(`/api/workspace/trials/${encodeURIComponent(trialId)}/run`, { method: 'POST', headers: { ...(await regionHeaders()), ...inWorkspace(credential) } }),
+  discardTrial: (credential: string, trialId: string) =>
+    request<{ ok: true }>(`/api/workspace/trials/${encodeURIComponent(trialId)}`, { method: 'DELETE', headers: inWorkspace(credential) }),
+  undoChange: (credential: string) => request<{ ok: true }>('/api/workspace/undo', { method: 'POST', headers: inWorkspace(credential) }),
   deleteMessage: (credential: string, id: string) =>
     request<{ ok: true }>(`/api/workspace/messages/${encodeURIComponent(id)}`, { method: 'DELETE', headers: inWorkspace(credential) }),
 };

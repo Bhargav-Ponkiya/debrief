@@ -2,6 +2,7 @@ import type { CriterionId } from './rubric';
 import type { ApiErrorBody } from './errors';
 import type { RegionVerdict } from './region';
 import type { Grounding, SourceRef } from './workspace';
+import type { FailureCause, TrialDto } from './improve';
 
 export type Speaker = 'agent' | 'customer';
 
@@ -49,6 +50,8 @@ export interface CriterionResult {
   applicable?: boolean;
   /** Quote or measurement backing the verdict. */
   evidence: string;
+  /** Set on failures in workspaces: how the agent behaved, or a fact its documents don't hold. */
+  cause?: FailureCause;
 }
 
 export interface Scorecard {
@@ -63,6 +66,11 @@ export interface Scorecard {
 
 export type LearningOutcome =
   | { kind: 'applied'; fromVersion: number; toVersion: number; change: GuidelineChange }
+  /** The change is being replayed against the test questions. */
+  | { kind: 'testing'; change: GuidelineChange }
+  /** It can't be replayed yet, so it isn't live. */
+  | { kind: 'waiting'; change: GuidelineChange; reason: string }
+  | { kind: 'rejected'; change: GuidelineChange; reason: string }
   | { kind: 'skipped'; reason: string }
   | { kind: 'rolled_back'; fromVersion: number; toVersion: number; reason: string };
 
@@ -90,6 +98,8 @@ export interface PromptVersionDto {
   change?: GuidelineChange;
   triggeredByCallId?: string;
   scoreBefore?: number;
+  /** The replay that let this version go live. */
+  trial?: TrialDto;
   /** Mean score of calls answered with this version, once at least one exists. */
   meanScore: number | null;
   callCount: number;
@@ -111,6 +121,10 @@ export interface CallDetailDto extends CallSummaryDto {
   metrics: TurnMetrics[];
   scorecard: Scorecard | null;
   learning: LearningOutcome | null;
+  /** The replay of the change this call led to. */
+  trial: TrialDto | null;
+  /** Questions from this call that went on the owner's list. */
+  gaps: string[];
   error: ApiErrorBody | null;
 }
 

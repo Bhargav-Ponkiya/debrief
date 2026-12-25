@@ -7,7 +7,7 @@ cp .env.example .env        # fill in the required values
 npm install
 npm run dev                 # API on :3001, app on :5173 (proxied)
 npm run check               # lint, format, typecheck, unit tests, build
-npm run test:e2e            # Playwright with a fake microphone; spends one real call
+npm run test:e2e            # Playwright with a fake microphone; needs a running server, spends real calls and test runs (raise the daily limits in the shell to repeat it)
 ```
 
 Use `MONGODB_DB_NAME=debrief-dev` locally so that test calls never reach production data.
@@ -38,11 +38,13 @@ The daily ping needs no setup, and also keeps Atlas awake because the API connec
 
 - To pause the demo, set `DEMO_ENABLED=false` on Render. Visitors then see a "demo paused" screen, with `DEMO_PAUSED_REASON` if you set it.
 - `CALLS_PER_DAY`, `CALLS_PER_IP_HOUR`, `CALLS_PER_IP_DAY`, `MAX_CONCURRENT_CALLS` and `CALL_MAX_SECONDS` control spend.
+- `REPLAY_REQUESTS_PER_DAY`, `REPLAYS_PER_OWNER_DAY` and `REPLAYS_PER_DEMO_DAY` limit the test runs of guidelines. `REPLAY_GAP_MS` spaces out their requests, to leave room for calls under the per-minute limit.
 - `WORKSPACES_PER_IP_DAY` and `MAX_WORKSPACES` limit how many workspaces exist.
 
 ## Documents
 
 - **Search index.** The server creates one Atlas vector index, `passage_vectors`, at startup in production and on first need locally. A free cluster allows three search and vector indexes across all databases, so drop the one in `debrief-dev` when local work is done. Without the index, answers use keyword search.
+- **Measure the check on guidelines** with `server/scripts/eval-replay.ts`. It takes about 20 minutes and 600 model requests. It ignores the daily limits, but its requests count towards the shared limit of the database it runs on.
 - **Measure answers** with `server/scripts/eval-docs.ts`; its header shows the command. Set `GEMINI_MODEL` to compare models.
 - **Measure speed:** make caller lines with `server/scripts/make-lines.ts`, then run `server/scripts/call-bot.ts`. Its `--document file.md` option calls a fresh workspace. For a deployed site, add `--api` and `--origin`; it counts against the call and workspace limits.
 - **Going back a release is safe.** The first start copies the demo's prompt versions to a new collection and leaves the old one alone.

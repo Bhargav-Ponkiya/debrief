@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { WORKSPACE_LIMITS, type DocumentDto, type DocumentKind } from '@debrief/shared';
 import type { Store, StoredDocument, StoredPassage } from '../db/store';
+import { ASKED } from '../agent/grounding';
 import { DIRECT_CHARS } from '../agent/knowledge';
 import { AppError, ProviderError, classifyError } from '../lib/errors';
 import { KeyedLock, Slots } from '../lib/locks';
@@ -23,6 +24,8 @@ const MAX_READING = 3;
 /** Atlas indexes new vectors a few seconds after they are written. */
 const SEARCHABLE_TIMEOUT_MS = 30_000;
 
+const ANSWERS_NAME = 'Your answers to callers';
+
 type Source = { bytes: Buffer; kind: Exclude<DocumentKind, 'web'> } | { url: string };
 interface Read {
   sections: Section[];
@@ -36,6 +39,9 @@ export class DocumentService {
   /** Uploads being admitted, one at a time per workspace, so simultaneous ones can't pass the limit together. */
   private readonly admitting = new KeyedLock();
   private readonly reading = new Slots(MAX_READING);
+  /** One at a time per workspace, so no passage is embedded twice. */
+  private readonly indexing = new KeyedLock();
+  private readonly background = new Set<Promise<void>>();
   private waiting = 0;
 
   constructor(
@@ -66,18 +72,76 @@ export class DocumentService {
 
   private async admit(workspaceId: string, meta: Pick<StoredDocument, 'name' | 'kind' | 'url'>, source: Source): Promise<DocumentDto> {
     if (this.waiting >= MAX_QUEUE) throw new AppError('CAPACITY_FULL', 'too many documents waiting', 503, 60);
-    if ((await this.store.listDocuments(workspaceId)).length >= WORKSPACE_LIMITS.maxDocuments) throw new AppError('DOCUMENT_LIMIT', undefined, 409);
+    if ((await this.store.listDocuments(workspaceId)).filter((d) => d.kind !== 'answers').length >= WORKSPACE_LIMITS.maxDocuments)
+      throw new AppError('DOCUMENT_LIMIT', undefined, 409);
     const doc: StoredDocument = { ...meta, documentId: randomUUID(), status: 'processing', stage: 'reading', error: null, chars: 0, passages: 0, createdAt: new Date() };
     await this.store.createDocument(workspaceId, doc);
     this.waiting++;
-    const job = (this.queues.get(workspaceId) ?? Promise.resolve())
-      .then(() => this.process(workspaceId, doc, source))
-      .finally(() => {
-        this.waiting--;
-        if (this.queues.get(workspaceId) === job) this.queues.delete(workspaceId);
-      });
-    this.queues.set(workspaceId, job);
+    void this.enqueue(workspaceId, () => this.process(workspaceId, doc, source)).finally(() => this.waiting--);
     return toDocumentDto(doc);
+  }
+
+  /** Runs after everything already queued for this workspace. */
+  private enqueue(workspaceId: string, work: () => Promise<void>): Promise<void> {
+    const job = (this.queues.get(workspaceId) ?? Promise.resolve()).then(work);
+    const tail = job
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.queues.get(workspaceId) === tail) this.queues.delete(workspaceId);
+      });
+    this.queues.set(workspaceId, tail);
+    return job;
+  }
+
+  /**
+   * Writes the owner's answers to callers' questions into one document, which the agent reads like any other.
+   * It is rebuilt from the answers each time. A passage keeps its id, so earlier calls can still show it.
+   * `embed: false` sends nothing to the AI provider: removing an answer must work in every country.
+   */
+  async syncAnswers(workspaceId: string, { embed }: { embed: boolean }): Promise<void> {
+    await this.enqueue(workspaceId, async () => {
+      const documents = await this.store.listDocuments(workspaceId);
+      const existing = documents.find((d) => d.kind === 'answers');
+      const answered = (await this.store.listGaps(workspaceId)).filter((g) => g.answer !== null).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      if (!answered.length) {
+        if (existing) await this.store.deleteDocument(workspaceId, existing.documentId);
+        return;
+      }
+      const documentId = existing?.documentId ?? randomUUID();
+      const passages: StoredPassage[] = answered
+        .flatMap((g) =>
+          chunkSections([{ label: `${ASKED}${g.question}`, text: g.answer! }]).map((c, i) => ({
+            passageId: i ? `${g.gapId}-${i}` : g.gapId,
+            label: c.label,
+            text: c.text,
+          })),
+        )
+        .map((p, ord) => ({ ...p, documentId, documentName: ANSWERS_NAME, ord }));
+      const chars = passages.reduce((n, p) => n + p.text.length, 0);
+      const total = documents.filter((d) => d !== existing).reduce((n, d) => n + d.chars, 0) + chars;
+      if (total > WORKSPACE_LIMITS.maxTextChars) throw new AppError('DOCUMENT_TOO_LONG', undefined, 413);
+      if (!existing)
+        await this.store.createDocument(workspaceId, {
+          documentId,
+          name: ANSWERS_NAME,
+          kind: 'answers',
+          url: null,
+          status: 'ready',
+          stage: null,
+          error: null,
+          chars,
+          passages: passages.length,
+          createdAt: new Date(),
+        });
+      await this.store.replacePassages(workspaceId, documentId, passages);
+      await this.store.updateDocument(workspaceId, documentId, { chars, passages: passages.length });
+      for (const g of answered) if (g.documentId !== documentId) await this.store.updateGap(workspaceId, g.gapId, { documentId });
+      // Keywords find the answer at once; search by meaning follows, without holding up the next answer.
+      if (embed && total > DIRECT_CHARS) {
+        const job = this.index(workspaceId, this.log.child({ workspaceId, documentId })).finally(() => this.background.delete(job));
+        this.background.add(job);
+      }
+    });
   }
 
   async remove(workspaceId: string, documentId: string): Promise<boolean> {
@@ -85,8 +149,9 @@ export class DocumentService {
   }
 
   /** Resolves when everything queued so far is done. */
-  idle(): Promise<unknown> {
-    return Promise.all(this.queues.values());
+  async idle(): Promise<void> {
+    await Promise.all(this.queues.values());
+    await Promise.all(this.background);
   }
 
   private async process(workspaceId: string, doc: StoredDocument, source: Source): Promise<void> {
@@ -141,25 +206,38 @@ export class DocumentService {
   }
 
   /** Gives every passage a vector. If the provider refuses, the workspace still works with keyword search alone. */
-  private async index(workspaceId: string, log: Logger): Promise<void> {
+  private index(workspaceId: string, log: Logger): Promise<void> {
+    return this.indexing.run(workspaceId, () => this.indexMissing(workspaceId, log));
+  }
+
+  private async indexMissing(workspaceId: string, log: Logger): Promise<void> {
     try {
       const indexReady = this.store.ensureVectorIndex();
       indexReady.catch(() => undefined);
-      const missing = await this.store.passagesWithoutVector(workspaceId);
+      let missing = await this.store.passagesWithoutVector(workspaceId);
+      let embedded = 0;
       let last: number[] | null = null;
-      for (let i = 0; i < missing.length; i += EMBED_BATCH) {
-        const batch = missing.slice(i, i + EMBED_BATCH);
-        const vectors = await this.embedWithRetry(batch.map((p) => ({ title: [p.documentName, p.label].filter(Boolean).join(' › '), text: p.text })));
-        await this.store.setVectors(
-          workspaceId,
-          batch.map((p, j) => ({ passageId: p.passageId, vector: vectors[j] })),
-        );
-        last = vectors[vectors.length - 1];
+      let lastId = '';
+      // Again for what was edited while it was being embedded.
+      for (let round = 0; missing.length && round < 5; round++) {
+        for (let i = 0; i < missing.length; i += EMBED_BATCH) {
+          const batch = missing.slice(i, i + EMBED_BATCH);
+          const vectors = await this.embedWithRetry(batch.map((p) => ({ title: [p.documentName, p.label].filter(Boolean).join(' › '), text: p.text })));
+          await this.store.setVectors(
+            workspaceId,
+            batch.map((p, j) => ({ passageId: p.passageId, text: p.text, vector: vectors[j] })),
+          );
+          last = vectors[vectors.length - 1];
+          lastId = batch[batch.length - 1].passageId;
+        }
+        embedded += missing.length;
+        missing = await this.store.passagesWithoutVector(workspaceId);
       }
+      if (missing.length) throw new Error('passages kept changing while they were indexed');
       await indexReady;
-      if (last) await this.untilSearchable(workspaceId, last, missing[missing.length - 1].passageId);
+      if (last) await this.untilSearchable(workspaceId, last, lastId);
       await this.store.updateWorkspace(workspaceId, { vectors: 'ready' });
-      log.info('vectors ready', { embedded: missing.length });
+      log.info('vectors ready', { embedded });
     } catch (err) {
       log.warn('vector indexing failed, using keyword search', { code: classifyError(err).code, err });
       await this.store.updateWorkspace(workspaceId, { vectors: 'unavailable' });
@@ -181,6 +259,8 @@ export class DocumentService {
     const deadline = Date.now() + SEARCHABLE_TIMEOUT_MS;
     while (Date.now() < deadline) {
       if ((await this.store.searchPassages(workspaceId, vector, 20)).some((h) => h.passageId === passageId)) return;
+      // Deleted meanwhile: there is nothing left to wait for.
+      if (!(await this.store.listPassages(workspaceId, [passageId])).length) return;
       await new Promise((r) => setTimeout(r, 700));
     }
     throw new ProviderError('mongo', null, 'new vectors did not become searchable in time');

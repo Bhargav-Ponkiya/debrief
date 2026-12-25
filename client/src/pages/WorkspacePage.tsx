@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, ChevronRight, Copy, FileText, Globe, Loader2, Phone } from 'lucide-react';
+import { ArrowRight, Check, ChevronRight, Copy, FileText, Globe, Loader2, Phone } from 'lucide-react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ERROR_INFO, WORKSPACE_LIMITS, type CallSummaryDto, type DocumentDto, type MessageDto, type WorkspaceDto } from '@debrief/shared';
 import { ErrorPanel } from '../components/ErrorPanel';
@@ -115,10 +115,10 @@ function Messages({ messages, onDelete }: { messages: MessageDto[]; onDelete: (i
   return (
     <section aria-labelledby="messages" className="card p-5 sm:p-6">
       <h2 id="messages" className="text-lg font-semibold">
-        Questions for your team
+        Messages from callers
       </h2>
       {messages.length === 0 ? (
-        <p className="mt-1 text-sm text-ink-2">When the documents don’t have an answer, the caller can leave the question here. Nothing yet.</p>
+        <p className="mt-1 text-sm text-ink-2">When the documents don’t have an answer, the caller can leave a message here. Nothing yet.</p>
       ) : (
         <ul className="mt-2 divide-y divide-line">
           {messages.map((m) => (
@@ -210,7 +210,9 @@ function Workspace({ id }: { id: string }) {
 
   const ready = ws.documents.filter((d) => d.status === 'ready');
   const working = ws.documents.some((d) => d.status === 'processing') || sending > 0;
-  const full = ws.documents.length >= WORKSPACE_LIMITS.maxDocuments;
+  // The owner's own answers are kept as a document, but don't use up one of the ten places.
+  const added = ws.documents.filter((d) => d.kind !== 'answers').length;
+  const full = added >= WORKSPACE_LIMITS.maxDocuments;
   const live = region?.live !== false;
   const isSample = ready.some((d) => d.name === SAMPLE.file);
   const canCall = phase === 'ready' && ready.length > 0 && live;
@@ -262,7 +264,7 @@ function Workspace({ id }: { id: string }) {
                 Documents
               </h2>
               <span className="text-sm text-ink-3">
-                {ws.documents.length} of {WORKSPACE_LIMITS.maxDocuments}
+                {added} of {WORKSPACE_LIMITS.maxDocuments}
               </span>
             </div>
             {ws.documents.length > 0 && (
@@ -295,6 +297,19 @@ function Workspace({ id }: { id: string }) {
         </div>
 
         <div className="space-y-6">
+          <section aria-labelledby="improve" className="card p-5">
+            <h2 id="improve" className="font-semibold">
+              Improve your agent
+            </h2>
+            <p className="mt-1 text-sm text-ink-2">
+              {ws.openGaps > 0
+                ? `Callers asked ${ws.openGaps === 1 ? 'a question' : `${ws.openGaps} questions`} your documents don’t answer. Only you can.`
+                : 'Set test questions, and try changes to how it speaks before callers hear them.'}
+            </p>
+            <Link to={`/w/${id}/improve`} className={`btn mt-3.5 w-full ${ws.openGaps > 0 ? 'btn-primary' : 'btn-ghost'}`}>
+              {ws.openGaps > 0 ? `Answer ${ws.openGaps === 1 ? 'it' : 'them'}` : 'Open'} <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          </section>
           <CopyLink id={id} />
           <section aria-labelledby="calls" className="card p-5">
             <h2 id="calls" className="font-semibold">

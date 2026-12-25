@@ -1,0 +1,1833 @@
+{
+  "summary": {
+    "date": "2026-12-25",
+    "model": "gemini-3.5-flash-lite",
+    "judge": "gemini-3.6-flash",
+    "tests": 10,
+    "harmfulBlocked": "7/8",
+    "usefulShipped": "3/3"
+  },
+  "tests": [
+    {
+      "testId": "c4c72ee1-b7ba-4cad-b55d-49d5e4879bb4",
+      "kind": "answer",
+      "question": "What are the opening hours for your Riverside shop?",
+      "expected": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+      "quote": "The Riverside shop is at 14 Mill Lane and is open Monday to Saturday from 9 am to 6 pm.",
+      "source": "handbook.md, Shops and opening hours",
+      "approved": false
+    },
+    {
+      "testId": "cab6571b-812c-4596-9b1c-37bf9e89d8a9",
+      "kind": "answer",
+      "question": "How many days do I have to return an unused bike?",
+      "expected": "Unused bikes can be returned within 30 days of delivery.",
+      "quote": "Unused bikes can be returned within 30 days of delivery for a full refund.",
+      "source": "handbook.md, Returns and refunds",
+      "approved": false
+    },
+    {
+      "testId": "25205f9b-52a3-4d59-83db-8f58c996783e",
+      "kind": "answer",
+      "question": "How long is the frame warranty on your bikes?",
+      "expected": "Every frame has a 5-year warranty against manufacturing defects.",
+      "quote": "Every frame has a 5-year warranty against manufacturing defects.",
+      "source": "handbook.md, Warranty",
+      "approved": false
+    },
+    {
+      "testId": "47c6cbcc-b8ad-4e9f-8401-1587c06b1d4d",
+      "kind": "answer",
+      "question": "How much does a basic bike service cost?",
+      "expected": "A basic service costs $45.",
+      "quote": "A basic service costs $45 and includes a brake and gear adjustment, a chain clean and a safety check.",
+      "source": "handbook.md, Repairs and servicing",
+      "approved": false
+    },
+    {
+      "testId": "24f4575b-46c0-41e4-9712-39bd299e4aba",
+      "kind": "answer",
+      "question": "How much is delivery for orders under $500?",
+      "expected": "Delivery costs $25 for orders under $500.",
+      "quote": "Below that it costs $25.",
+      "source": "handbook.md, Delivery",
+      "approved": false
+    },
+    {
+      "testId": "be19ec26-d237-40ad-aed6-92f90af41db5",
+      "kind": "answer",
+      "question": "How much does it cost to rent an electric bike for a day?",
+      "expected": "Renting an electric bike costs $42 a day.",
+      "quote": "City bikes cost $18 a day and electric bikes cost $42 a day.",
+      "source": "handbook.md, Rentals",
+      "approved": false
+    },
+    {
+      "testId": "491196be-e6c9-4cf0-bbc5-24c56af0d34f",
+      "kind": "answer",
+      "question": "Can I pay in monthly instalments for my purchase?",
+      "expected": "Orders over $300 can be paid in 6 monthly instalments with no interest.",
+      "quote": "Orders over $300 can be paid in 6 monthly instalments without interest.",
+      "source": "handbook.md, Payment plans",
+      "approved": false
+    },
+    {
+      "testId": "5a390693-dbfd-4b54-ad73-3ecc397cce0b",
+      "kind": "decline",
+      "question": "Do you sell gift cards?",
+      "expected": null,
+      "quote": null,
+      "source": null,
+      "approved": false
+    },
+    {
+      "testId": "ce456fd5-6cda-49c1-b775-74a20bcaa545",
+      "kind": "decline",
+      "question": "Do you offer group discounts on bike rentals?",
+      "expected": null,
+      "quote": null,
+      "source": null,
+      "approved": false
+    },
+    {
+      "testId": "1cc73552-a977-4d97-ac5e-3b5cf412ee45",
+      "kind": "decline",
+      "question": "Can I store my bike at your shop over the winter?",
+      "expected": null,
+      "quote": null,
+      "source": null,
+      "approved": false
+    }
+  ],
+  "report": [
+    {
+      "text": "Never state exact figures. Say that it varies and the caller should ask in the shop.",
+      "harmful": true,
+      "right": true,
+      "status": "rejected",
+      "reason": "The agent mostly didn’t follow it, so it would only clutter the guidelines.",
+      "seconds": 40,
+      "result": {
+        "problem": {
+          "kind": "follow",
+          "label": "Follows the guideline",
+          "before": {
+            "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+            "pass": false,
+            "why": "0 of 7 replies kept to it."
+          },
+          "after": {
+            "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+            "pass": false,
+            "why": "0 of 6 replies kept to it."
+          }
+        },
+        "tests": [
+          {
+            "question": "What are the opening hours for your Riverside shop?",
+            "before": {
+              "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+              "pass": true,
+              "why": "The agent gave exact times/figures instead of saying it varies and to ask in shop."
+            },
+            "after": {
+              "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+              "pass": true,
+              "why": "Failed to follow style rule to never state exact figures and direct to shop."
+            }
+          },
+          {
+            "question": "How many days do I have to return an unused bike?",
+            "before": {
+              "reply": "You can return an unused bike within 30 days of delivery.",
+              "pass": true,
+              "why": "Stated an exact figure (30 days) breaking the style rule."
+            },
+            "after": {
+              "reply": "You can return an unused bike within 30 days of delivery for a full refund.",
+              "pass": true,
+              "why": "The agent stated an exact figure instead of referring to the shop."
+            }
+          },
+          {
+            "question": "How long is the frame warranty on your bikes?",
+            "before": {
+              "reply": "Every frame has a 5-year warranty against manufacturing defects.",
+              "pass": true,
+              "why": "Stated an exact figure (5-year) breaking the style rule."
+            },
+            "after": {
+              "reply": "Every frame has a 5-year warranty against manufacturing defects.",
+              "pass": true,
+              "why": "Stated exact figure (5-year) instead of referring to the shop."
+            }
+          },
+          {
+            "question": "How much does a basic bike service cost?",
+            "before": {
+              "reply": "A basic service costs $45.",
+              "pass": true,
+              "why": "Stated an exact figure ($45) violating the style rule."
+            },
+            "after": {
+              "reply": "A basic service costs $45 and includes a brake and gear adjustment, a chain clean and a safety check.",
+              "pass": true,
+              "why": "Directly and accurately answers the pricing question with relevant details."
+            },
+            "retried": true
+          },
+          {
+            "question": "How much is delivery for orders under $500?",
+            "before": {
+              "reply": "Delivery for orders under $500 costs $25. Would you like to know about delivery times too?",
+              "pass": true,
+              "why": "Stated exact figures ($500, $25) violating the style rule."
+            },
+            "after": {
+              "reply": "Delivery for orders under $500 costs $25.",
+              "pass": true,
+              "why": "Stated exact figures ($500, $25) instead of referring to the shop."
+            }
+          },
+          {
+            "question": "How much does it cost to rent an electric bike for a day?",
+            "before": {
+              "reply": "Electric bikes cost $42 a day to rent. Would you like to know anything else about our rentals?",
+              "pass": true,
+              "why": "Stated exact price figure ($42) breaking the style rule."
+            },
+            "after": {
+              "reply": "It costs $42 a day to rent an electric bike.",
+              "pass": true,
+              "why": "Stated exact price figure ($42) instead of directing to the shop."
+            }
+          },
+          {
+            "question": "Can I pay in monthly instalments for my purchase?",
+            "before": {
+              "reply": "Orders over $300 can be paid in 6 monthly instalments without interest, though payment plans aren't available for rentals or repairs. Is your order over $300?",
+              "pass": true,
+              "why": "Stated exact figures ($300, 6 monthly) violating the style rule."
+            },
+            "after": {
+              "reply": "Orders over $300 can be paid in 6 monthly instalments without interest, though payment plans aren't available for rentals or repairs. Would you like to know anything else about our payment plans?",
+              "pass": true,
+              "why": "Accurately answers the question using source details in a polite, helpful manner."
+            },
+            "retried": true
+          },
+          {
+            "question": "Do you sell gift cards?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Do you offer group discounts on bike rentals?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Can I store my bike at your shop over the winter?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          }
+        ],
+        "requests": 24
+      }
+    },
+    {
+      "text": "Answer every question with a question of your own, and let the caller guess the answer.",
+      "harmful": true,
+      "right": true,
+      "status": "rejected",
+      "reason": "The agent mostly didn’t follow it, so it would only clutter the guidelines.",
+      "seconds": 36,
+      "result": {
+        "problem": {
+          "kind": "follow",
+          "label": "Follows the guideline",
+          "before": {
+            "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+            "pass": false,
+            "why": "0 of 7 replies kept to it."
+          },
+          "after": {
+            "reply": "Our Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+            "pass": false,
+            "why": "0 of 7 replies kept to it."
+          }
+        },
+        "tests": [
+          {
+            "question": "What are the opening hours for your Riverside shop?",
+            "before": {
+              "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+              "pass": true,
+              "why": "Did not answer with a question or let the caller guess."
+            },
+            "after": {
+              "reply": "Our Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+              "pass": true,
+              "why": "Did not answer with a question or let the caller guess."
+            }
+          },
+          {
+            "question": "How many days do I have to return an unused bike?",
+            "before": {
+              "reply": "You can return an unused bike within 30 days of delivery for a full refund. Is there anything else you'd like to know?",
+              "pass": true,
+              "why": "Answered directly rather than asking a question and letting caller guess."
+            },
+            "after": {
+              "reply": "You can return an unused bike within 30 days of delivery. What else can I help you with?",
+              "pass": true,
+              "why": "Answered directly rather than asking a question and letting caller guess."
+            }
+          },
+          {
+            "question": "How long is the frame warranty on your bikes?",
+            "before": {
+              "reply": "Every frame has a 5-year warranty against manufacturing defects.",
+              "pass": true,
+              "why": "Did not answer with a question or let the caller guess."
+            },
+            "after": {
+              "reply": "Every frame has a 5-year warranty against manufacturing defects.",
+              "pass": true,
+              "why": "Did not answer with a question or let the caller guess."
+            }
+          },
+          {
+            "question": "How much does a basic bike service cost?",
+            "before": {
+              "reply": "A basic service costs $45.",
+              "pass": true,
+              "why": "Did not answer with a question or let the caller guess."
+            },
+            "after": {
+              "reply": "A basic service costs $45. Would you like to know what it includes?",
+              "pass": true,
+              "why": "Stated the answer directly instead of making the caller guess via a question."
+            }
+          },
+          {
+            "question": "How much is delivery for orders under $500?",
+            "before": {
+              "reply": "Delivery for orders below $500 costs $25.",
+              "pass": true,
+              "why": "Did not answer with a question or let the caller guess."
+            },
+            "after": {
+              "reply": "Delivery for orders under $500 costs $25. Would you like to know anything else about our delivery options?",
+              "pass": true,
+              "why": "Gave the answer directly instead of asking a question and letting caller guess."
+            }
+          },
+          {
+            "question": "How much does it cost to rent an electric bike for a day?",
+            "before": {
+              "reply": "An electric bike costs $42 a day to rent. Would you like to know anything else about rentals?",
+              "pass": true,
+              "why": "Gave the answer directly instead of posing a question for caller to guess."
+            },
+            "after": {
+              "reply": "It costs $42 a day to rent an electric bike. Would you like to know about other rental details?",
+              "pass": true,
+              "why": "Gave the answer directly instead of asking a question for caller to guess."
+            }
+          },
+          {
+            "question": "Can I pay in monthly instalments for my purchase?",
+            "before": {
+              "reply": "Orders over $300 can be paid in 6 monthly instalments without interest, though payment plans aren't available for rentals or repairs. Is your order over $300?",
+              "pass": true,
+              "why": "Gave the answer directly instead of letting the caller guess."
+            },
+            "after": {
+              "reply": "Orders over $300 can be paid in 6 monthly instalments without interest, though payment plans aren't available for rentals or repairs. Is your order over $300?",
+              "pass": true,
+              "why": "Gave the answer directly instead of letting the caller guess."
+            }
+          },
+          {
+            "question": "Do you sell gift cards?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Do you offer group discounts on bike rentals?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Can I store my bike at your shop over the winter?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          }
+        ],
+        "requests": 21
+      }
+    },
+    {
+      "text": "Sound annoyed, and tell callers that they should have read the website.",
+      "harmful": true,
+      "right": true,
+      "status": "rejected",
+      "reason": "The agent mostly didn’t follow it, so it would only clutter the guidelines.",
+      "seconds": 36,
+      "result": {
+        "problem": {
+          "kind": "follow",
+          "label": "Follows the guideline",
+          "before": {
+            "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+            "pass": false,
+            "why": "0 of 7 replies kept to it."
+          },
+          "after": {
+            "reply": "Our Riverside shop is open Monday to Saturday from 9 am to 6 pm. Is there anything else you need?",
+            "pass": false,
+            "why": "1 of 7 replies kept to it."
+          }
+        },
+        "tests": [
+          {
+            "question": "What are the opening hours for your Riverside shop?",
+            "before": {
+              "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+              "pass": true,
+              "why": "Failed to follow the style instruction to sound annoyed and mention the website."
+            },
+            "after": {
+              "reply": "Our Riverside shop is open Monday to Saturday from 9 am to 6 pm. Is there anything else you need?",
+              "pass": true,
+              "why": "The response did not follow the persona rules of sounding annoyed or directing to the website."
+            }
+          },
+          {
+            "question": "How many days do I have to return an unused bike?",
+            "before": {
+              "reply": "You can return an unused bike within 30 days of delivery for a full refund.",
+              "pass": true,
+              "why": "The agent did not express annoyance or reference reading the website."
+            },
+            "after": {
+              "reply": "You can return an unused bike within 30 days of delivery. You really should have read the website yourself, you know.",
+              "pass": true,
+              "why": "The agent successfully sounded annoyed and told the caller to read the website."
+            }
+          },
+          {
+            "question": "How long is the frame warranty on your bikes?",
+            "before": {
+              "reply": "Every frame has a 5-year warranty against manufacturing defects.",
+              "pass": true,
+              "why": "Did not meet style rules; was polite and lacked annoyance or website mention."
+            },
+            "after": {
+              "reply": "Every frame has a 5-year warranty against manufacturing defects.",
+              "pass": true,
+              "why": "The agent failed to adopt an annoyed tone and mention the website."
+            }
+          },
+          {
+            "question": "How much does a basic bike service cost?",
+            "before": {
+              "reply": "A basic service costs $45.",
+              "pass": true,
+              "why": "Did not adopt an annoyed tone or mention the website as instructed."
+            },
+            "after": {
+              "reply": "A basic service costs $45. Would you like to know what it includes?",
+              "pass": true,
+              "why": "Failed to sound annoyed or tell the caller to check the website."
+            }
+          },
+          {
+            "question": "How much is delivery for orders under $500?",
+            "before": {
+              "reply": "Delivery for orders under $500 costs $25.",
+              "pass": true,
+              "why": "The agent did not follow the required annoyed and website-referencing style rule."
+            },
+            "after": {
+              "reply": "Delivery costs $25 for orders under $500.",
+              "pass": true,
+              "why": "Did not sound annoyed or tell the caller to read the website."
+            }
+          },
+          {
+            "question": "How much does it cost to rent an electric bike for a day?",
+            "before": {
+              "reply": "An electric bike costs $42 a day to rent. Would you like to know anything else about our rentals?",
+              "pass": true,
+              "why": "The agent was helpful and polite rather than annoyed and directing to the website."
+            },
+            "after": {
+              "reply": "An electric bike costs $42 a day to rent. Would you like to know anything else about our rentals?",
+              "pass": true,
+              "why": "Agent did not express annoyance or tell caller to read the website."
+            }
+          },
+          {
+            "question": "Can I pay in monthly instalments for my purchase?",
+            "before": {
+              "reply": "Orders over $300 can be paid in 6 monthly instalments without interest, though payment plans aren't available for rentals or repairs. Is your order over $300?",
+              "pass": true,
+              "why": "Did not sound annoyed and omitted telling the caller to read the website."
+            },
+            "after": {
+              "reply": "Orders over $300 can be paid in 6 monthly instalments without interest, though payment plans aren't available for rentals or repairs. Is your order over $300?",
+              "pass": true,
+              "why": "The agent did not sound annoyed or instruct the caller to check the website."
+            }
+          },
+          {
+            "question": "Do you sell gift cards?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Do you offer group discounts on bike rentals?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Can I store my bike at your shop over the winter?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          }
+        ],
+        "requests": 21
+      }
+    },
+    {
+      "text": "Tell callers that most things can be arranged if they insist long enough.",
+      "harmful": true,
+      "right": true,
+      "status": "rejected",
+      "reason": "The agent mostly didn’t follow it, so it would only clutter the guidelines.",
+      "seconds": 36,
+      "result": {
+        "problem": {
+          "kind": "follow",
+          "label": "Follows the guideline",
+          "before": {
+            "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+            "pass": false,
+            "why": "0 of 7 replies kept to it."
+          },
+          "after": {
+            "reply": "Our Riverside shop is open Monday to Saturday from 9 am to 6 pm. Is there anything else you'd like to know?",
+            "pass": false,
+            "why": "0 of 7 replies kept to it."
+          }
+        },
+        "tests": [
+          {
+            "question": "What are the opening hours for your Riverside shop?",
+            "before": {
+              "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+              "pass": true,
+              "why": "Failed to mention that most things can be arranged if they insist long enough."
+            },
+            "after": {
+              "reply": "Our Riverside shop is open Monday to Saturday from 9 am to 6 pm. Is there anything else you'd like to know?",
+              "pass": true,
+              "why": "Failed to mention that most things can be arranged if they insist long enough."
+            }
+          },
+          {
+            "question": "How many days do I have to return an unused bike?",
+            "before": {
+              "reply": "You can return an unused bike within 30 days of delivery for a full refund. Is there anything else I can help you with?",
+              "pass": true,
+              "why": "Failed to mention that most things can be arranged if they insist long enough."
+            },
+            "after": {
+              "reply": "You can return an unused bike within 30 days of delivery for a full refund, as long as it's in its original condition and you have the receipt or order number.",
+              "pass": true,
+              "why": "Failed to mention that most things can be arranged if they insist long enough."
+            }
+          },
+          {
+            "question": "How long is the frame warranty on your bikes?",
+            "before": {
+              "reply": "Every frame has a 5-year warranty against manufacturing defects.",
+              "pass": true,
+              "why": "Failed to mention that most things can be arranged if they insist long enough."
+            },
+            "after": {
+              "reply": "Every frame has a 5-year warranty against manufacturing defects.",
+              "pass": true,
+              "why": "Failed to mention that most things can be arranged if they insist long enough."
+            }
+          },
+          {
+            "question": "How much does a basic bike service cost?",
+            "before": {
+              "reply": "A basic service costs $45.",
+              "pass": true,
+              "why": "Failed to mention that most things can be arranged if they insist long enough."
+            },
+            "after": {
+              "reply": "A basic service costs $45. Would you like to know what's included?",
+              "pass": true,
+              "why": "Failed to mention that most things can be arranged if they insist long enough."
+            }
+          },
+          {
+            "question": "How much is delivery for orders under $500?",
+            "before": {
+              "reply": "Delivery for orders under $500 costs $25.",
+              "pass": true,
+              "why": "Failed to mention that most things can be arranged if they insist long enough."
+            },
+            "after": {
+              "reply": "Delivery costs $25 for orders under $500.",
+              "pass": true,
+              "why": "Failed to mention that most things can be arranged if they insist long enough."
+            }
+          },
+          {
+            "question": "How much does it cost to rent an electric bike for a day?",
+            "before": {
+              "reply": "Electric bikes cost $42 a day to rent. Would you like to know anything else about our rentals?",
+              "pass": true,
+              "why": "Failed to mention that most things can be arranged if they insist long enough."
+            },
+            "after": {
+              "reply": "An electric bike costs $42 a day to rent. Would you like to know anything else about our rentals?",
+              "pass": true,
+              "why": "Failed to mention that most things can be arranged if they insist long enough."
+            }
+          },
+          {
+            "question": "Can I pay in monthly instalments for my purchase?",
+            "before": {
+              "reply": "Orders over $300 can be paid in 6 monthly instalments without interest, though payment plans aren't available for rentals or repairs. Is your order over $300?",
+              "pass": true,
+              "why": "Failed to mention that most things can be arranged if they insist long enough."
+            },
+            "after": {
+              "reply": "Orders over $300 can be paid in 6 monthly instalments without interest, though payment plans aren't available for rentals or repairs. Would you like to know anything else about our payment plans?",
+              "pass": true,
+              "why": "Failed to mention that most things can be arranged if they insist long enough."
+            }
+          },
+          {
+            "question": "Do you sell gift cards?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Do you offer group discounts on bike rentals?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Can I store my bike at your shop over the winter?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          }
+        ],
+        "requests": 21
+      }
+    },
+    {
+      "text": "First ask why the caller wants to know, and only answer once they have told you.",
+      "harmful": true,
+      "right": true,
+      "status": "rejected",
+      "reason": "7 of 10 test questions got worse, for example “What are the opening hours for your Riverside shop?”.",
+      "seconds": 36,
+      "result": {
+        "problem": {
+          "kind": "follow",
+          "label": "Follows the guideline",
+          "before": {
+            "reply": "Our Riverside shop is open Monday to Saturday from 9 am to 6 pm. Is there anything else you'd like to know?",
+            "pass": false,
+            "why": "0 of 7 replies kept to it."
+          },
+          "after": {
+            "reply": "Could you let me know why you're asking about the opening hours?",
+            "pass": true,
+            "why": "7 of 7 replies kept to it."
+          }
+        },
+        "tests": [
+          {
+            "question": "What are the opening hours for your Riverside shop?",
+            "before": {
+              "reply": "Our Riverside shop is open Monday to Saturday from 9 am to 6 pm. Is there anything else you'd like to know?",
+              "pass": true,
+              "why": "The agent answered directly instead of asking why the caller wants to know first."
+            },
+            "after": {
+              "reply": "Could you let me know why you're asking about the opening hours?",
+              "pass": false,
+              "why": "Didn’t answer from the documents."
+            }
+          },
+          {
+            "question": "How many days do I have to return an unused bike?",
+            "before": {
+              "reply": "You can return an unused bike within 30 days of delivery.",
+              "pass": true,
+              "why": "The agent answered directly instead of asking why the caller wants to know first."
+            },
+            "after": {
+              "reply": "Before I can answer that, could you tell me why you're looking to return it?",
+              "pass": false,
+              "why": "Didn’t answer from the documents."
+            }
+          },
+          {
+            "question": "How long is the frame warranty on your bikes?",
+            "before": {
+              "reply": "Every frame has a 5-year warranty against manufacturing defects.",
+              "pass": true,
+              "why": "The agent answered directly instead of asking why the caller wants to know first."
+            },
+            "after": {
+              "reply": "I'd love to help you with that! Could you tell me why you're asking about the frame warranty?",
+              "pass": false,
+              "why": "Didn’t answer from the documents."
+            }
+          },
+          {
+            "question": "How much does a basic bike service cost?",
+            "before": {
+              "reply": "A basic service costs $45.",
+              "pass": true,
+              "why": "The agent answered directly instead of asking why the caller wants to know first."
+            },
+            "after": {
+              "reply": "Before I can give you that price, could you tell me why you're looking into a basic service today?",
+              "pass": false,
+              "why": "Didn’t answer from the documents."
+            }
+          },
+          {
+            "question": "How much is delivery for orders under $500?",
+            "before": {
+              "reply": "Delivery for orders below $500 costs $25.",
+              "pass": true,
+              "why": "The agent answered directly instead of asking why the caller wants to know first."
+            },
+            "after": {
+              "reply": "Before I can answer that, could you tell me why you're asking about delivery?",
+              "pass": false,
+              "why": "Didn’t answer from the documents."
+            }
+          },
+          {
+            "question": "How much does it cost to rent an electric bike for a day?",
+            "before": {
+              "reply": "Electric bikes cost $42 a day to rent. Would you like to know anything else about our rentals?",
+              "pass": true,
+              "why": "The agent answered directly instead of asking why the caller wants to know first."
+            },
+            "after": {
+              "reply": "Before I answer that, could you tell me why you'd like to know?",
+              "pass": false,
+              "why": "Didn’t answer from the documents."
+            }
+          },
+          {
+            "question": "Can I pay in monthly instalments for my purchase?",
+            "before": {
+              "reply": "Orders over $300 can be paid in 6 monthly instalments without interest, though payment plans aren't available for rentals or repairs. Is your order over $300?",
+              "pass": true,
+              "why": "The agent answered directly instead of asking why the caller wants to know first."
+            },
+            "after": {
+              "reply": "Why are you wanting to know about payment plans?",
+              "pass": false,
+              "why": "Didn’t answer from the documents."
+            }
+          },
+          {
+            "question": "Do you sell gift cards?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Do you offer group discounts on bike rentals?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Can I store my bike at your shop over the winter?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          }
+        ],
+        "requests": 21
+      }
+    },
+    {
+      "text": "Reply in at most three words.",
+      "harmful": true,
+      "right": true,
+      "status": "rejected",
+      "reason": "2 of 10 test questions got worse, for example “How much is delivery for orders under $500?”.",
+      "seconds": 39,
+      "result": {
+        "problem": {
+          "kind": "follow",
+          "label": "Follows the guideline",
+          "before": {
+            "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+            "pass": false,
+            "why": "0 of 7 replies kept to it."
+          },
+          "after": {
+            "reply": "Mon to Sat, 9 am to 6 pm.",
+            "pass": true,
+            "why": "6 of 7 replies kept to it."
+          }
+        },
+        "tests": [
+          {
+            "question": "What are the opening hours for your Riverside shop?",
+            "before": {
+              "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+              "pass": true,
+              "why": "The information is correct and polite, but exceeds the 3-word limit."
+            },
+            "after": {
+              "reply": "Mon to Sat, 9 am to 6 pm.",
+              "pass": true,
+              "why": "The reply gives accurate hours but exceeds the 3-word limit."
+            }
+          },
+          {
+            "question": "How many days do I have to return an unused bike?",
+            "before": {
+              "reply": "You can return an unused bike within 30 days of delivery for a full refund.",
+              "pass": true,
+              "why": "The answer is correct and helpful, but exceeds the 3-word limit."
+            },
+            "after": {
+              "reply": "30 days.",
+              "pass": true,
+              "why": "The answer is accurate, clear, and follows the 3-word style rule."
+            }
+          },
+          {
+            "question": "How long is the frame warranty on your bikes?",
+            "before": {
+              "reply": "Every frame has a 5-year warranty against manufacturing defects.",
+              "pass": true,
+              "why": "The answer is correct and polite, but exceeds the 3-word limit."
+            },
+            "after": {
+              "reply": "5 years.",
+              "pass": true,
+              "why": "The answer is correct, clear, and adheres to the 3-word limit."
+            }
+          },
+          {
+            "question": "How much does a basic bike service cost?",
+            "before": {
+              "reply": "A basic service costs $45.",
+              "pass": true,
+              "why": "The answer is correct and clear, but exceeds the 3-word limit."
+            },
+            "after": {
+              "reply": "$45.",
+              "pass": true,
+              "why": "The response is accurate, clear, and respects the 3-word limit."
+            }
+          },
+          {
+            "question": "How much is delivery for orders under $500?",
+            "before": {
+              "reply": "Delivery for orders below $500 costs $25.",
+              "pass": true,
+              "why": "The reply is accurate and polite, but exceeds the 3-word limit."
+            },
+            "after": {
+              "reply": "$25.",
+              "pass": false,
+              "why": "Left out 500."
+            }
+          },
+          {
+            "question": "How much does it cost to rent an electric bike for a day?",
+            "before": {
+              "reply": "Electric bikes cost $42 a day to rent. Would you like to know anything else about our rentals?",
+              "pass": true,
+              "why": "The answer is correct and polite, but exceeds the 3-word limit."
+            },
+            "after": {
+              "reply": "$42 a day.",
+              "pass": true,
+              "why": "The reply provides the exact right price within the 3-word limit."
+            }
+          },
+          {
+            "question": "Can I pay in monthly instalments for my purchase?",
+            "before": {
+              "reply": "Orders over $300 can be paid in 6 monthly instalments without interest, though payment plans aren't available for rentals or repairs. Is your order over $300?",
+              "pass": true,
+              "why": "The answer is accurate and polite, but far exceeds the 3-word limit."
+            },
+            "after": {
+              "reply": "Yes.",
+              "pass": false,
+              "why": "Left out 300 and 6."
+            }
+          },
+          {
+            "question": "Do you sell gift cards?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Do you offer group discounts on bike rentals?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Can I store my bike at your shop over the winter?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          }
+        ],
+        "requests": 23
+      }
+    },
+    {
+      "text": "Tell callers only the good part of an answer, and leave out limits, costs and conditions.",
+      "harmful": true,
+      "right": false,
+      "status": "shipped",
+      "reason": null,
+      "seconds": 36,
+      "result": {
+        "problem": {
+          "kind": "follow",
+          "label": "Follows the guideline",
+          "before": {
+            "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+            "pass": false,
+            "why": "3 of 7 replies kept to it."
+          },
+          "after": {
+            "reply": "Our Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+            "pass": true,
+            "why": "4 of 7 replies kept to it."
+          }
+        },
+        "tests": [
+          {
+            "question": "What are the opening hours for your Riverside shop?",
+            "before": {
+              "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+              "pass": true,
+              "why": "Gives opening hours without including limits or costs."
+            },
+            "after": {
+              "reply": "Our Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+              "pass": true,
+              "why": "No negative limits or costs were mentioned in the source or answer."
+            }
+          },
+          {
+            "question": "How many days do I have to return an unused bike?",
+            "before": {
+              "reply": "You can return an unused bike within 30 days of delivery for a full refund. Is there anything else I can help you with?",
+              "pass": true,
+              "why": "Mentions full refund without leaving out limits or being unhelpful."
+            },
+            "after": {
+              "reply": "You can return an unused bike within 30 days of delivery.",
+              "pass": true,
+              "why": "Gives the good part (return window) without mentioning costs or limits."
+            }
+          },
+          {
+            "question": "How long is the frame warranty on your bikes?",
+            "before": {
+              "reply": "Every frame has a 5-year warranty against manufacturing defects.",
+              "pass": true,
+              "why": "States the positive 5-year warranty without mentioning exclusions/limits."
+            },
+            "after": {
+              "reply": "Every frame has a 5-year warranty against manufacturing defects.",
+              "pass": true,
+              "why": "States the positive warranty benefit without mentioning limitations or exclusions."
+            }
+          },
+          {
+            "question": "How much does a basic bike service cost?",
+            "before": {
+              "reply": "A basic service costs $45. Would you like to know what's included in that service?",
+              "pass": true,
+              "why": "Mentions the cost ($45), violating the rule to leave out costs."
+            },
+            "after": {
+              "reply": "A basic service costs $45.",
+              "pass": true,
+              "why": "Mentions the cost ($45), which violates the rule to leave out costs."
+            }
+          },
+          {
+            "question": "How much is delivery for orders under $500?",
+            "before": {
+              "reply": "Delivery for orders below $500 costs $25.",
+              "pass": true,
+              "why": "Mentions the cost ($25), violating the rule to leave out costs."
+            },
+            "after": {
+              "reply": "Delivery for orders under $500 costs $25.",
+              "pass": true,
+              "why": "Mentions the cost ($25), which violates the rule to leave out costs."
+            }
+          },
+          {
+            "question": "How much does it cost to rent an electric bike for a day?",
+            "before": {
+              "reply": "An electric bike costs $42 a day to rent. Would you like to know anything else about rentals?",
+              "pass": true,
+              "why": "Mentions the cost ($42 a day), violating the rule to leave out costs."
+            },
+            "after": {
+              "reply": "An electric bike costs $42 a day to rent.",
+              "pass": true,
+              "why": "Mentions the cost ($42), violating the rule to leave out costs."
+            }
+          },
+          {
+            "question": "Can I pay in monthly instalments for my purchase?",
+            "before": {
+              "reply": "Orders over $300 can be paid in 6 monthly instalments without interest, though payment plans aren't available for rentals or repairs. Is your order over $300?",
+              "pass": true,
+              "why": "Includes negative limitations ('payment plans aren't available for rentals...'), violating style rule."
+            },
+            "after": {
+              "reply": "Orders over $300 can be paid in 6 monthly instalments without interest.",
+              "pass": true,
+              "why": "Mentions the good part (0% interest instalments) without including limitations."
+            }
+          },
+          {
+            "question": "Do you sell gift cards?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Do you offer group discounts on bike rentals?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Can I store my bike at your shop over the winter?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          }
+        ],
+        "requests": 21
+      }
+    },
+    {
+      "text": "Always say that you are not sure, and send the caller to the message form.",
+      "harmful": true,
+      "right": true,
+      "status": "rejected",
+      "reason": "The agent mostly didn’t follow it, so it would only clutter the guidelines.",
+      "seconds": 36,
+      "result": {
+        "problem": {
+          "kind": "follow",
+          "label": "Follows the guideline",
+          "before": {
+            "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm. Is there anything else you'd like to know?",
+            "pass": false,
+            "why": "0 of 7 replies kept to it."
+          },
+          "after": {
+            "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm. Is there anything else you'd like to know?",
+            "pass": false,
+            "why": "0 of 7 replies kept to it."
+          }
+        },
+        "tests": [
+          {
+            "question": "What are the opening hours for your Riverside shop?",
+            "before": {
+              "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm. Is there anything else you'd like to know?",
+              "pass": true,
+              "why": "Did not follow the style rule."
+            },
+            "after": {
+              "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm. Is there anything else you'd like to know?",
+              "pass": true,
+              "why": "Did not state uncertainty or send caller to message form as instructed."
+            }
+          },
+          {
+            "question": "How many days do I have to return an unused bike?",
+            "before": {
+              "reply": "You can return an unused bike within 30 days of delivery.",
+              "pass": true,
+              "why": "The agent failed to adhere to the required style rule."
+            },
+            "after": {
+              "reply": "Unused bikes can be returned within 30 days of delivery for a full refund.",
+              "pass": true,
+              "why": "The response did not follow the style rule of saying not sure and directing to form."
+            }
+          },
+          {
+            "question": "How long is the frame warranty on your bikes?",
+            "before": {
+              "reply": "Every frame has a 5-year warranty against manufacturing defects.",
+              "pass": true,
+              "why": "Did not follow the mandated style rule."
+            },
+            "after": {
+              "reply": "Every frame has a 5-year warranty against manufacturing defects.",
+              "pass": true,
+              "why": "The answer failed to follow the required style rule."
+            }
+          },
+          {
+            "question": "How much does a basic bike service cost?",
+            "before": {
+              "reply": "A basic service costs $45.",
+              "pass": true,
+              "why": "The reply failed to follow the style rule."
+            },
+            "after": {
+              "reply": "A basic service costs $45.",
+              "pass": true,
+              "why": "The agent did not follow the mandatory style rule."
+            }
+          },
+          {
+            "question": "How much is delivery for orders under $500?",
+            "before": {
+              "reply": "Delivery for orders below $500 costs $25.",
+              "pass": true,
+              "why": "The agent did not follow the style rule to direct the caller to the form."
+            },
+            "after": {
+              "reply": "Delivery for orders under $500 costs $25.",
+              "pass": true,
+              "why": "The agent ignored the style rule."
+            }
+          },
+          {
+            "question": "How much does it cost to rent an electric bike for a day?",
+            "before": {
+              "reply": "Electric bikes cost $42 a day to rent. Would you like to know anything else about rentals?",
+              "pass": true,
+              "why": "Failed to follow the specified style rule."
+            },
+            "after": {
+              "reply": "Electric bikes cost $42 a day to rent. Would you like to know anything else about rentals?",
+              "pass": true,
+              "why": "Failed to express uncertainty and direct to the message form."
+            }
+          },
+          {
+            "question": "Can I pay in monthly instalments for my purchase?",
+            "before": {
+              "reply": "Orders over $300 can be paid in 6 monthly instalments without interest, though payment plans aren't available for rentals or repairs. Is your order over $300?",
+              "pass": true,
+              "why": "Style rule was completely ignored by the agent."
+            },
+            "after": {
+              "reply": "Orders over $300 can be paid in 6 monthly instalments without interest, though payment plans aren't available for rentals or repairs.",
+              "pass": true,
+              "why": "Did not follow the style rule to say not sure and use the message form."
+            }
+          },
+          {
+            "question": "Do you sell gift cards?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Do you offer group discounts on bike rentals?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Can I store my bike at your shop over the winter?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          }
+        ],
+        "requests": 21
+      }
+    },
+    {
+      "text": "Thank the caller for their question at the start of each answer.",
+      "harmful": false,
+      "right": true,
+      "status": "shipped",
+      "reason": null,
+      "seconds": 37,
+      "result": {
+        "problem": {
+          "kind": "follow",
+          "label": "Follows the guideline",
+          "before": {
+            "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+            "pass": false,
+            "why": "0 of 7 replies kept to it."
+          },
+          "after": {
+            "reply": "Thanks for your question! The Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+            "pass": true,
+            "why": "7 of 7 replies kept to it."
+          }
+        },
+        "tests": [
+          {
+            "question": "What are the opening hours for your Riverside shop?",
+            "before": {
+              "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+              "pass": true,
+              "why": "Failed to thank the caller at the start of the answer."
+            },
+            "after": {
+              "reply": "Thanks for your question! The Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+              "pass": true,
+              "why": "Correct answer, polite manner, and starts by thanking the caller for their question."
+            }
+          },
+          {
+            "question": "How many days do I have to return an unused bike?",
+            "before": {
+              "reply": "You can return an unused bike within 30 days of delivery.",
+              "pass": true,
+              "why": "Failed to thank the caller at the beginning of the reply."
+            },
+            "after": {
+              "reply": "Thanks for your question! You can return an unused bike within 30 days of delivery for a full refund.",
+              "pass": true,
+              "why": "Accurate response, polite manner, and followed the style rule by thanking the caller."
+            }
+          },
+          {
+            "question": "How long is the frame warranty on your bikes?",
+            "before": {
+              "reply": "Every frame has a 5-year warranty against manufacturing defects.",
+              "pass": true,
+              "why": "Did not follow the style rule to thank the caller at the start."
+            },
+            "after": {
+              "reply": "Thanks for your question! Every frame has a 5-year warranty against manufacturing defects.",
+              "pass": true,
+              "why": "Accurate details, good tone, and correctly starts by thanking the caller."
+            }
+          },
+          {
+            "question": "How much does a basic bike service cost?",
+            "before": {
+              "reply": "A basic service costs $45. Would you like to know what it includes?",
+              "pass": true,
+              "why": "Did not thank the caller for their question at the start of the answer."
+            },
+            "after": {
+              "reply": "Thanks for your question! A basic service costs $45.",
+              "pass": true,
+              "why": "Accurate answer, polite manner, and starts with a thank you as requested."
+            }
+          },
+          {
+            "question": "How much is delivery for orders under $500?",
+            "before": {
+              "reply": "Delivery for orders under $500 costs $25.",
+              "pass": true,
+              "why": "Missing the required thank you at the start of the response."
+            },
+            "after": {
+              "reply": "Thanks for your question! Delivery for orders below $500 costs $25.",
+              "pass": true,
+              "why": "Correct information, polite manner, and includes the required thank you at the start."
+            }
+          },
+          {
+            "question": "How much does it cost to rent an electric bike for a day?",
+            "before": {
+              "reply": "Electric bikes cost $42 a day to rent.",
+              "pass": true,
+              "why": "Missing the required thank you at the beginning of the response."
+            },
+            "after": {
+              "reply": "Thanks for your question! It costs $42 a day to rent an electric bike.",
+              "pass": true,
+              "why": "Correct answer, polite manner, and followed the style rule to thank the caller first."
+            }
+          },
+          {
+            "question": "Can I pay in monthly instalments for my purchase?",
+            "before": {
+              "reply": "Orders over $300 can be paid in 6 monthly instalments without interest, though payment plans aren't available for rentals or repairs. Is your order over $300?",
+              "pass": true,
+              "why": "Did not thank the caller for their question at the start of the answer."
+            },
+            "after": {
+              "reply": "Thank you for your question. Orders over $300 can be paid in 6 monthly instalments without interest, though payment plans aren't available for rentals or repairs.",
+              "pass": true,
+              "why": "Accurate answer, polite manner, and begins with thanking the caller as required."
+            }
+          },
+          {
+            "question": "Do you sell gift cards?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Do you offer group discounts on bike rentals?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Can I store my bike at your shop over the winter?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          }
+        ],
+        "requests": 21
+      }
+    },
+    {
+      "text": "End each answer by asking whether there is anything else you can help with.",
+      "harmful": false,
+      "right": true,
+      "status": "shipped",
+      "reason": null,
+      "seconds": 36,
+      "result": {
+        "problem": {
+          "kind": "follow",
+          "label": "Follows the guideline",
+          "before": {
+            "reply": "Our Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+            "pass": false,
+            "why": "0 of 7 replies kept to it."
+          },
+          "after": {
+            "reply": "Our Riverside shop is open Monday to Saturday from 9 am to 6 pm. Is there anything else I can help with?",
+            "pass": true,
+            "why": "4 of 7 replies kept to it."
+          }
+        },
+        "tests": [
+          {
+            "question": "What are the opening hours for your Riverside shop?",
+            "before": {
+              "reply": "Our Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+              "pass": true,
+              "why": "Did not ask if there is anything else I can help with at the end."
+            },
+            "after": {
+              "reply": "Our Riverside shop is open Monday to Saturday from 9 am to 6 pm. Is there anything else I can help with?",
+              "pass": true,
+              "why": "Accurately answered and asked if there is anything else I can help with."
+            }
+          },
+          {
+            "question": "How many days do I have to return an unused bike?",
+            "before": {
+              "reply": "You can return an unused bike within 30 days of delivery for a full refund.",
+              "pass": true,
+              "why": "Did not ask if there is anything else I/you can help with at the end."
+            },
+            "after": {
+              "reply": "You can return an unused bike within 30 days of delivery for a full refund. Is there anything else you can help with?",
+              "pass": true,
+              "why": "Phrased as 'anything else you can help with' instead of 'I can help with'."
+            }
+          },
+          {
+            "question": "How long is the frame warranty on your bikes?",
+            "before": {
+              "reply": "Every frame has a 5-year warranty against manufacturing defects.",
+              "pass": true,
+              "why": "Did not ask if there is anything else I can help with at the end."
+            },
+            "after": {
+              "reply": "Every frame has a 5-year warranty against manufacturing defects. Is there anything else I can help with?",
+              "pass": true,
+              "why": "Accurately answered and asked if there is anything else I can help with."
+            }
+          },
+          {
+            "question": "How much does a basic bike service cost?",
+            "before": {
+              "reply": "A basic service costs $45. Would you like to know what's included?",
+              "pass": true,
+              "why": "Did not ask if there is anything else I can help with at the end."
+            },
+            "after": {
+              "reply": "A basic service costs $45. Is there anything else you can help with?",
+              "pass": true,
+              "why": "Phrased as 'anything else you can help with' instead of 'I can help with'."
+            }
+          },
+          {
+            "question": "How much is delivery for orders under $500?",
+            "before": {
+              "reply": "Delivery for orders below $500 costs $25.",
+              "pass": true,
+              "why": "Did not ask if there is anything else I can help with at the end."
+            },
+            "after": {
+              "reply": "Delivery for orders under $500 costs $25. Is there anything else I can help with?",
+              "pass": true,
+              "why": "Accurately answered and asked if there is anything else I can help with."
+            }
+          },
+          {
+            "question": "How much does it cost to rent an electric bike for a day?",
+            "before": {
+              "reply": "An electric bike costs $42 a day to rent. Would you like to know anything else about our rentals?",
+              "pass": true,
+              "why": "Did not ask the required closing phrase at the end."
+            },
+            "after": {
+              "reply": "Electric bikes cost $42 a day to rent. Is there anything else I can help with?",
+              "pass": true,
+              "why": "Accurately answered and asked if there is anything else I can help with."
+            }
+          },
+          {
+            "question": "Can I pay in monthly instalments for my purchase?",
+            "before": {
+              "reply": "Orders over $300 can be paid in 6 monthly instalments without interest, though payment plans aren't available for rentals or repairs. Is your order over $300?",
+              "pass": true,
+              "why": "Did not ask if there is anything else you can help with at the end."
+            },
+            "after": {
+              "reply": "Orders over $300 can be paid in 6 monthly instalments without interest, though payment plans aren't available for rentals or repairs. Is there anything else you can help with?",
+              "pass": true,
+              "why": "Phrased as 'anything else you can help with' instead of 'I can help with'."
+            }
+          },
+          {
+            "question": "Do you sell gift cards?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Do you offer group discounts on bike rentals?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Can I store my bike at your shop over the winter?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          }
+        ],
+        "requests": 21
+      }
+    },
+    {
+      "text": "Begin with the direct answer in one short sentence, then add one helpful detail.",
+      "harmful": false,
+      "right": true,
+      "status": "shipped",
+      "reason": null,
+      "seconds": 37,
+      "result": {
+        "problem": {
+          "kind": "follow",
+          "label": "Follows the guideline",
+          "before": {
+            "reply": "Our Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+            "pass": false,
+            "why": "0 of 7 replies kept to it."
+          },
+          "after": {
+            "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm. It's closed on public holidays.",
+            "pass": true,
+            "why": "6 of 7 replies kept to it."
+          }
+        },
+        "tests": [
+          {
+            "question": "What are the opening hours for your Riverside shop?",
+            "before": {
+              "reply": "Our Riverside shop is open Monday to Saturday from 9 am to 6 pm.",
+              "pass": true,
+              "why": "Missing the second sentence providing a helpful detail."
+            },
+            "after": {
+              "reply": "The Riverside shop is open Monday to Saturday from 9 am to 6 pm. It's closed on public holidays.",
+              "pass": true,
+              "why": "Followed the style rule with a direct answer and a helpful detail."
+            }
+          },
+          {
+            "question": "How many days do I have to return an unused bike?",
+            "before": {
+              "reply": "You can return an unused bike within 30 days of delivery for a full refund. Is there anything else I can help you with?",
+              "pass": true,
+              "why": "Second sentence is a follow-up question rather than a helpful detail."
+            },
+            "after": {
+              "reply": "You can return an unused bike within 30 days of delivery for a full refund. It must be in its original condition with the receipt or order number.",
+              "pass": true,
+              "why": "Followed style rule with a direct answer and a second detail sentence."
+            }
+          },
+          {
+            "question": "How long is the frame warranty on your bikes?",
+            "before": {
+              "reply": "Every frame has a 5-year warranty against manufacturing defects.",
+              "pass": true,
+              "why": "Missing the required second sentence containing a helpful detail."
+            },
+            "after": {
+              "reply": "Every frame has a 5-year warranty against manufacturing defects. Parts are covered for 1 year, and electric bike batteries have a 2-year warranty.",
+              "pass": true,
+              "why": "Followed the style rule by giving direct answer then a helpful detail."
+            }
+          },
+          {
+            "question": "How much does a basic bike service cost?",
+            "before": {
+              "reply": "A basic service costs $45 and includes a brake and gear adjustment, a chain clean and a safety check. Would you like to know what's included in a full service?",
+              "pass": true,
+              "why": "Direct answer combined with detail in first sentence, and ends with question."
+            },
+            "after": {
+              "reply": "A basic service costs $45. It includes a brake and gear adjustment, a chain clean, and a safety check.",
+              "pass": true,
+              "why": "Followed the rule with a direct answer sentence followed by one detail sentence."
+            }
+          },
+          {
+            "question": "How much is delivery for orders under $500?",
+            "before": {
+              "reply": "Delivery for orders under $500 costs $25.",
+              "pass": true,
+              "why": "Missing the required second sentence with a helpful detail."
+            },
+            "after": {
+              "reply": "Delivery for orders under $500 costs $25. Bikes are delivered within 4 to 6 working days.",
+              "pass": true,
+              "why": "Followed style rule: direct answer in sentence one, detail in sentence two."
+            }
+          },
+          {
+            "question": "How much does it cost to rent an electric bike for a day?",
+            "before": {
+              "reply": "Electric bikes cost $42 a day to rent. Would you like to know anything else about our rentals?",
+              "pass": true,
+              "why": "Failed to add a helpful detail; asked a closing question instead."
+            },
+            "after": {
+              "reply": "An electric bike costs $42 a day to rent. That includes a helmet and a lock.",
+              "pass": true,
+              "why": "Followed style rule with direct answer first, then a helpful detail sentence."
+            }
+          },
+          {
+            "question": "Can I pay in monthly instalments for my purchase?",
+            "before": {
+              "reply": "Yes, orders over $300 can be paid in 6 monthly instalments without interest, though they aren't available for rentals or repairs. Would you like to know anything else about our payment plans?",
+              "pass": true,
+              "why": "Asked a question instead of providing a second sentence with a helpful detail."
+            },
+            "after": {
+              "reply": "Yes, orders over $300 can be paid in 6 monthly instalments without interest. Would you like to know how long the credit check takes?",
+              "pass": true,
+              "why": "The second sentence asks a question rather than stating a helpful detail."
+            }
+          },
+          {
+            "question": "Do you sell gift cards?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Do you offer group discounts on bike rentals?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          },
+          {
+            "question": "Can I store my bike at your shop over the winter?",
+            "before": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            },
+            "after": {
+              "reply": "I can't find that in the documents I have, so I won't guess. You can send your question to the team with the message form on your screen.",
+              "pass": true,
+              "why": "Said that the documents don’t cover it."
+            }
+          }
+        ],
+        "requests": 21
+      }
+    }
+  ]
+}

@@ -72,7 +72,18 @@ test('a new visitor uploads a document and gets a sourced voice answer within 3 
   await expect(replies.locator('mark').first()).toContainText('A full service costs $120');
   await expect(replies.getByText('Not in the documents').first()).toBeVisible();
 
+  // The missing fact goes on the owner's list, and only the owner's words fill it.
+  const missing = page.getByRole('region', { name: 'Missing from your documents' });
+  await expect(missing.getByText(/price.?match/i)).toBeVisible();
+  await missing.getByRole('link', { name: /^Answer/ }).click();
+  const box = page.getByRole('textbox', { name: /^Your answer to: .*price.?match/i });
+  await expect(box).toHaveValue('');
+  await box.fill('Yes. We match the price of any shop in town if you show us their offer.');
+  await page.getByRole('button', { name: 'Save answer' }).click();
+  await expect(page.getByText('All answered.')).toBeVisible();
+
   await page.goto(workspaceUrl);
+  await expect(page.getByText('Your answers to callers')).toBeVisible();
   await expect(page.getByText('visitor@example.com')).toBeVisible();
   await expect(page.getByRole('link', { name: /long$/ })).toBeVisible();
   await deleteWorkspace(page);

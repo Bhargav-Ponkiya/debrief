@@ -3,6 +3,7 @@ import { DEMO_WORKSPACE_ID, type RegionVerdict, type ServerToClientEvents, type 
 import type { Config } from '../config/env';
 import type { Store, StoredWorkspace } from '../db/store';
 import type { LearningService } from '../learning/service';
+import type { ImprovementService } from '../learning/improvement';
 import { AppError } from '../lib/errors';
 import type { Logger } from '../lib/logger';
 import type { LlmPort } from '../providers/gemini';
@@ -11,8 +12,8 @@ import type { TtsPort } from '../providers/deepgramTts';
 import type { MediaPort, TokenIssuer } from '../providers/livekit';
 import type { EmbeddingPort } from '../providers/embeddings';
 import { CallSession } from '../agent/session';
-import { Knowledge } from '../agent/knowledge';
-import { DEMO_PROFILE, workspaceProfile, type AgentProfile } from '../agent/prompt';
+import { loadProfile } from '../agent/profile';
+import type { AgentProfile } from '../agent/prompt';
 
 export interface ProviderFactory {
   stt(log: Logger, keyterms: string[]): SttPort;
@@ -56,6 +57,7 @@ export class CallManager {
     private readonly config: Config,
     private readonly store: Store,
     private readonly learning: LearningService,
+    private readonly improvement: ImprovementService,
     private readonly providers: ProviderFactory,
     private readonly log: Logger,
   ) {}
@@ -86,7 +88,7 @@ export class CallManager {
     if (day >= demo.callsPerIpDay) throw new AppError('RATE_LIMITED', 'daily', 429, 6 * 3600);
 
     const workspaceId = opts.workspace?.workspaceId ?? DEMO_WORKSPACE_ID;
-    const profile = opts.workspace ? await this.profileOf(opts.workspace) : DEMO_PROFILE;
+    const profile = await loadProfile(this.store, this.providers.embeddings, this.log, opts.workspace);
     const version = await this.learning.current(workspaceId);
     const callId = randomUUID();
     const roomName = `debrief-${callId}`;
@@ -103,12 +105,6 @@ export class CallManager {
     });
     this.log.info('call created', { callId, promptVersion: version.version });
     return { callId, livekitUrl: this.config.livekit.url, token, promptVersion: version.version, maxCallSeconds: demo.maxCallSeconds };
-  }
-
-  private async profileOf(ws: StoredWorkspace): Promise<AgentProfile> {
-    const knowledge = await Knowledge.load(this.store, ws, this.providers.embeddings, this.log.child({ mod: 'knowledge', workspaceId: ws.workspaceId }));
-    if (!knowledge.passages.length) throw new AppError('WORKSPACE_EMPTY', undefined, 409);
-    return workspaceProfile(ws.name, knowledge);
   }
 
   /** Socket `call:join`. Returns the session so the socket can forward later events. */
@@ -152,6 +148,7 @@ export class CallManager {
         llm: this.providers.llm,
         store: this.store,
         learning: this.learning,
+        improvement: this.improvement,
         log,
         emit: relay,
         onClosed: () => {
