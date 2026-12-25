@@ -1,7 +1,7 @@
 export const SITE = {
   name: 'Debrief',
   tagline: 'Voice support that answers from your documents.',
-  repoUrl: 'https://github.com/Bhargav-Ponkiya/voice_agent',
+  repoUrl: 'https://github.com/Bhargav-Ponkiya/debrief',
   author: 'Bhargav Ponkiya',
 };
 
