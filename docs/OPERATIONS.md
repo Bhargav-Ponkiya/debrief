@@ -16,7 +16,7 @@ Use `MONGODB_DB_NAME=debrief-dev` locally so that test calls never reach product
 
 | Part   | Host   | Config                                     | Notes |
 | ------ | ------ | ------------------------------------------ | ----- |
-| API    | Render | `render.yaml` (service `novatel-voice-agent-backend`)      | Health check `/api/health`; auto-deploys on push to `main` |
+| API    | Render | `render.yaml` (service `debrief-api`) | Health check `/api/health`; auto-deploys on push to `main` |
 | Client | Vercel | `client/vercel.json`, root directory `client` | Set `VITE_API_URL` to the Render URL; SPA rewrites are in the file |
 
 Set `CLIENT_URL` on Render to the Vercel origin(s), comma-separated.

@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  /** Backend origin, e.g. https://novatel-voice-agent-backend.onrender.com. Empty in development. */
+  /** Backend origin, e.g. https://debrief-api-vha3.onrender.com. Empty in development. */
   readonly VITE_API_URL?: string;
 }
 

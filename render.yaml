@@ -2,7 +2,7 @@
 # Secrets use `sync: false`: Render asks for them when the Blueprint is created.
 services:
   - type: web
-    name: novatel-voice-agent-backend # the existing service; a new name would create a second one
+    name: debrief-api
     runtime: node
     plan: free
     region: oregon

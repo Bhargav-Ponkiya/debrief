@@ -2,7 +2,7 @@
 
 **Give it your company's documents. It answers your customers by voice, shows the source of each answer, and says so when it doesn't know. Every call is then reviewed.**
 
-[Live demo](https://voice-agent-bhargavp.vercel.app) · MIT licensed · a personal project by Bhargav Ponkiya
+[Live demo](https://debrief-bhargavp.vercel.app) · MIT licensed · a personal project by Bhargav Ponkiya
 
 ![Debrief home page](docs/img/home.png)
 
@@ -97,7 +97,7 @@ npm run test:e2e         # browser tests with a fake microphone (two real calls)
 
 ## Limits
 
-- **Live calls depend on your country.** Google’s [terms](https://ai.google.dev/gemini-api/terms) don’t allow Gemini’s free tier for users in the EEA, UK or Switzerland, or outside its [available regions](https://ai.google.dev/gemini-api/docs/available-regions). Visitors there, or whose country is unknown, get a [recorded call](https://voice-agent-bhargavp.vercel.app/recorded-call) with its real review. The server enforces it; see [how](docs/ARCHITECTURE.md#region-gate).
+- **Live calls depend on your country.** Google’s [terms](https://ai.google.dev/gemini-api/terms) don’t allow Gemini’s free tier for users in the EEA, UK or Switzerland, or outside its [available regions](https://ai.google.dev/gemini-api/docs/available-regions). Visitors there, or whose country is unknown, get a [recorded call](https://debrief-bhargavp.vercel.app/recorded-call) with its real review. The server enforces it; see [how](docs/ARCHITECTURE.md#region-gate).
 - It runs on free tiers. The API sleeps when idle and takes up to a minute to wake, and AI quotas can run out. The app tells you when either happens.
 - Calls are capped at 3 minutes, with per-visitor and daily limits.
 - **Don't upload confidential or personal files.** Text you upload goes to Gemini's free tier. Google may use it to improve its products, and people may read it. A workspace holds up to 10 documents of 2 MB each, and is deleted after 14 days without use or when you delete it.

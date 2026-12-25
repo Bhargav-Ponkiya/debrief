@@ -19,7 +19,7 @@ jobs:
     steps:
       - name: Wake the API
         env:
-          API_URL: https://novatel-voice-agent-backend.onrender.com
+          API_URL: https://debrief-api-vha3.onrender.com
         run: |
           for i in 1 2 3 4 5 6; do
             code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 90 "$API_URL/api/health" || true)
@@ -30,7 +30,7 @@ jobs:
           exit 1
       - name: Deep check (weekly, or on manual run)
         env:
-          API_URL: https://novatel-voice-agent-backend.onrender.com
+          API_URL: https://debrief-api-vha3.onrender.com
           HEALTH_TOKEN: ${{ secrets.HEALTH_TOKEN }}
         run: |
           if [ -z "$HEALTH_TOKEN" ]; then echo "HEALTH_TOKEN is not set; skipping"; exit 0; fi
