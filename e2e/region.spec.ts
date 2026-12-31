@@ -23,11 +23,11 @@ for (const [country, line] of [
 
       await page.getByRole('button', { name: 'Play the call' }).click();
       const soFar = page.getByRole('region', { name: 'Transcript so far' });
-      await expect(soFar).toContainText('this is Sarah');
+      await expect(soFar).toContainText('reached Larkspur Cycles');
       await page.getByRole('slider', { name: 'Position in the call' }).fill('45');
-      await expect(soFar).toContainText('five gigabytes of data for twenty-five dollars');
-      await expect(page.getByText('out of 100')).toBeVisible();
-      await expect(page.getByText('The agent learned from this call: v1 → v2')).toBeVisible();
+      await expect(soFar).toContainText("I can't find that in the documents I have");
+      await expect(page.getByText('out of 100', { exact: true })).toBeVisible();
+      await expect(page.getByText('Do you offer riding lessons for children?')).toBeVisible();
     });
 
     test('is offered the recorded call instead of an upload', async ({ page }) => {
@@ -77,7 +77,7 @@ test('the recorded call works while the API is asleep', async ({ browser }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Play a recorded call' }).first().click();
   await page.getByRole('button', { name: 'Play the call' }).click();
-  await expect(page.getByRole('region', { name: 'Transcript so far' })).toContainText('this is Sarah');
+  await expect(page.getByRole('region', { name: 'Transcript so far' })).toContainText('reached Larkspur Cycles');
   await expect(page.getByText('Waking the server')).toHaveCount(0);
   await context.close();
 });

@@ -50,11 +50,10 @@ export function Review({ call, recorded = false, credential = null, workspaceId 
           </h2>
           <Learning call={call} recorded={recorded} workspaceId={workspaceId} />
         </section>
-        {/* The recorded call was saved before these lists existed. */}
-        {workspaceId && call.gaps?.length > 0 && (
+        {(workspaceId || recorded) && call.gaps?.length > 0 && (
           <section aria-labelledby="call-gaps" className="card order-3 p-5 sm:p-6">
             <h2 id="call-gaps" className="eyebrow mb-3">
-              Missing from your documents
+              {recorded ? 'Missing from the document' : 'Missing from your documents'}
             </h2>
             <ul className="list-disc space-y-1 pl-5 marker:text-ink-3">
               {call.gaps.map((q) => (
@@ -63,9 +62,13 @@ export function Review({ call, recorded = false, credential = null, workspaceId 
                 </li>
               ))}
             </ul>
-            <Link to={`/w/${workspaceId}/improve`} className="mt-3 inline-block text-sm font-medium underline underline-offset-4">
-              Answer {call.gaps.length === 1 ? 'it' : 'them'}
-            </Link>
+            {workspaceId ? (
+              <Link to={`/w/${workspaceId}/improve`} className="mt-3 inline-block text-sm font-medium underline underline-offset-4">
+                Answer {call.gaps.length === 1 ? 'it' : 'them'}
+              </Link>
+            ) : (
+              <p className="mt-3 text-sm text-ink-2">The owner can answer it, and the next caller gets that answer.</p>
+            )}
           </section>
         )}
         <section aria-labelledby="latency" className="card order-3 p-5 sm:p-6">
@@ -79,7 +82,7 @@ export function Review({ call, recorded = false, credential = null, workspaceId 
         <h2 id="transcript" className="text-xl font-semibold tracking-tight">
           The call, reply by reply
         </h2>
-        <p className="mb-5 mt-1 text-sm text-ink-3">Open a reply for its review{credential ? ', source' : ''} and timing.</p>
+        <p className="mb-5 mt-1 text-sm text-ink-3">Open a reply for its review, source and timing.</p>
         {call.turns.length ? <Timeline call={call} recorded={recorded} credential={credential} /> : <p className="text-sm text-ink-3">No conversation was captured.</p>}
       </section>
     </div>

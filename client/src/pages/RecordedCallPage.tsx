@@ -98,16 +98,17 @@ export function RecordedCallPage() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8 lg:py-12">
       <p className="eyebrow">Recorded call</p>
-      <h1 className="mt-2 max-w-3xl text-2xl font-semibold tracking-tight text-balance sm:text-4xl">Hear a customer ask for a cheaper plan, then see what the agent learned</h1>
+      <h1 className="mt-2 max-w-3xl text-2xl font-semibold tracking-tight text-balance sm:text-4xl">Hear it answer from a handbook, and admit what it doesn’t know</h1>
       <p className="mt-3 max-w-2xl text-ink-2">
-        A real, uncut call from {date}. The caller is a synthetic voice reading a script; Sarah’s words and the review are exactly what happened.
+        A real, uncut call to the live site from {date}. The bike shop is made up and the caller is a synthetic voice reading a script; the agent’s words and the review are exactly
+        what happened.
       </p>
 
       <div className="mt-5 grid gap-4 sm:mt-8 sm:gap-6 lg:grid-cols-[1fr_380px]">
         <section ref={player} aria-label="Call player" className="card flex flex-col p-4 sm:p-6">
           <div className="flex flex-wrap items-center gap-2">
             <span className="chip text-ink">Recording</span>
-            <span className="chip">Agent v{call.promptVersion}, a fresh copy</span>
+            <span className="chip">Knows one document: the sample handbook</span>
           </div>
           <div className="flex flex-1 items-center justify-center py-4 sm:py-8">
             <Orb

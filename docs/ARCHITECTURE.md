@@ -136,7 +136,7 @@ Gemini's free tier may not serve users in the EEA, UK or Switzerland, and no Gem
 
 A missing token, a wrong key or a failing function all mean "unknown", so mistakes close the gate rather than open it. A visitor using a VPN is seen where the VPN exits; IP-based location can't do better.
 
-**What restricted visitors get.** One line saying why, and `/recorded-call`: a real call with its audio, transcript, score and learned guideline, bundled with the client so that it works while the API sleeps. To make a new one, run `server/scripts/make-lines.ts`, `server/scripts/call-bot.ts --record` and `scripts/build-recording.mjs`.
+**What restricted visitors get.** One line saying why, and `/recorded-call`: a real call with its audio, transcript, sources and score, bundled with the client so that it works while the API sleeps. To make a new one, run `server/scripts/make-lines.ts`, `server/scripts/call-bot.ts --record` and `scripts/build-recording.mjs`.
 
 `REGION_GATE=false` opens live calls to everyone. Use it only with a paid Gemini plan.
 

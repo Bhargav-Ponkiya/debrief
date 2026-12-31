@@ -1,20 +1,16 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, FileText, FileUp, Phone, Play } from 'lucide-react';
 import { Link } from 'react-router';
-import { LEARNING_THRESHOLD, SCENARIOS, type PromptVersionDto } from '@debrief/shared';
+import { type PromptVersionDto } from '@debrief/shared';
 import { StartButton } from '../components/StartButton';
 import { api } from '../lib/api';
 import { useServer } from '../lib/useServer';
 import { timeAgo } from '../lib/site';
 
 const STEPS = [
-  { title: 'It reads', body: 'Drop in a PDF, a text file or a web page. The agent is ready within seconds.' },
-  { title: 'It answers', body: 'Call it from the browser and interrupt whenever you like. The passage behind each answer shows up as it speaks.' },
-  { title: 'It admits gaps', body: 'If the documents don’t say, it tells the caller so and takes a message for your team.' },
-  {
-    title: 'It gets reviewed',
-    body: `A second model scores every call. Below ${LEARNING_THRESHOLD} points it can propose one new guideline, which has to pass fixed checks.`,
-  },
+  { title: 'Add a document', body: 'A PDF, a text file or a web page. The agent is ready within seconds.' },
+  { title: 'Call it', body: 'Talk in your browser. The passage behind each answer shows up as it speaks.' },
+  { title: 'Read the review', body: 'A second AI model scores the call. Questions your documents didn’t cover go on a list for you.' },
 ];
 
 /** A question, the spoken answer and the passage behind it, from the sample handbook. */
@@ -128,10 +124,10 @@ export function Home() {
           </div>
           <p className="mt-4 text-sm text-ink-3">
             {recordedOnly ? (
-              '1 minute 14 seconds, with sound. It’s the NovaTel demo, an agent with built-in answers instead of documents.'
+              '55 seconds, with sound: a real call about the handbook of a made-up bike shop.'
             ) : (
               <>
-                Free, no account. You call from this browser, not from a phone number, for up to 3 minutes.{' '}
+                Free, no account, no file needed: there is a sample handbook. Calls run in your browser, for up to 3 minutes.{' '}
                 <Link to="/recorded-call" className="font-medium text-ink-2 underline underline-offset-4 hover:text-ink">
                   Hear a recorded one
                 </Link>
@@ -144,9 +140,9 @@ export function Home() {
 
       <section aria-labelledby="steps" className="border-t border-line py-12">
         <h2 id="steps" className="text-2xl font-semibold tracking-tight">
-          What happens
+          How it works
         </h2>
-        <ol className="mt-6 grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
+        <ol className="mt-6 grid gap-x-8 gap-y-6 md:grid-cols-3">
           {STEPS.map(({ title, body }) => (
             <li key={title} className="border-l-2 border-accent pl-4">
               <h3 className="font-semibold">{title}</h3>
@@ -155,47 +151,28 @@ export function Home() {
           ))}
         </ol>
         <Link to="/how-it-works" className="mt-7 inline-flex items-center gap-1 text-sm font-medium underline decoration-line-strong underline-offset-4 hover:decoration-ink">
-          How it works in detail <ArrowRight size={14} aria-hidden="true" />
+          See the details <ArrowRight size={14} aria-hidden="true" />
         </Link>
       </section>
 
-      <section id="novatel" aria-labelledby="novatel-title" className="scroll-mt-14 border-t border-line py-12">
-        <div className="grid gap-8 lg:grid-cols-[1.25fr_1fr] lg:items-center">
-          <div>
-            <h2 id="novatel-title" className="text-2xl font-semibold tracking-tight">
-              {recordedOnly ? 'The recorded call: NovaTel' : 'No documents? Call NovaTel'}
-            </h2>
-            <p className="mt-2 max-w-xl text-ink-2">
-              Sarah handles support for NovaTel, a made-up phone company. She is one shared agent, so what she learns from your call changes the next caller’s.
-            </p>
-            <div className="mt-5">
-              <StartButton />
+      {!recordedOnly && (
+        <section id="novatel" aria-labelledby="novatel-title" className="scroll-mt-14 border-t border-line py-12">
+          <div className="grid gap-8 lg:grid-cols-[1.25fr_1fr] lg:items-center">
+            <div>
+              <h2 id="novatel-title" className="text-2xl font-semibold tracking-tight">
+                Or call a ready-made company
+              </h2>
+              <p className="mt-2 max-w-xl text-ink-2">
+                NovaTel is a made-up phone company. Everyone calls the same agent, so what it learns from your call changes the next one. The call page suggests what to say.
+              </p>
+              <div className="mt-5">
+                <StartButton />
+              </div>
             </div>
+            <AgentCard />
           </div>
-          <AgentCard />
-        </div>
-        {!recordedOnly && (
-          <>
-            <h3 className="mt-10 font-semibold">Not sure what to say? Pick a situation</h3>
-            <div className="mt-4 grid gap-4 md:grid-cols-3">
-              {SCENARIOS.map((s) => (
-                <article key={s.id} className="card flex flex-col p-5">
-                  <h4 className="font-semibold">{s.title}</h4>
-                  <p className="mt-1 text-sm text-ink-2">{s.summary}</p>
-                  <ul className="mt-4 flex-1 space-y-2 border-l-2 border-accent pl-3 text-sm text-ink">
-                    {s.lines.map((l) => (
-                      <li key={l}>“{l}”</li>
-                    ))}
-                  </ul>
-                  <div className="mt-5">
-                    <StartButton scenario={s.id} label="Call about this" variant="ghost" />
-                  </div>
-                </article>
-              ))}
-            </div>
-          </>
-        )}
-      </section>
+        </section>
+      )}
     </div>
   );
 }

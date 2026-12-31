@@ -30,9 +30,12 @@ To check the region gate after a deploy, send a forged country: `curl -H "x-verc
 `.github/workflows/keep-alive.yml` runs every day at 06:17 UTC:
 
 - **Every day:** `GET /api/health` wakes the API.
-- **On Mondays (and on manual runs):** `GET /api/health/deep` also connects to MongoDB Atlas, LiveKit, Deepgram and Gemini. This keeps Atlas from pausing after 30 days with no connections, and the run fails if any provider is broken.
+- **On Mondays and Thursdays (and on manual runs):** `GET /api/health/deep` also uses MongoDB Atlas, LiveKit, Deepgram and Gemini. This keeps Atlas from pausing after 30 days without connections, and the run fails if any provider is broken.
+- **Every run** also checks that the Cloudflare job below still works.
 
-The daily ping needs no setup, and also keeps Atlas awake because the API connects to it on start. The weekly provider check runs only if the repository secret `HEALTH_TOKEN` is set, with the same value on Render. GitHub disables scheduled workflows after 60 days without repository activity and emails you; re-enable it from the Actions tab.
+It needs the repository secret `HEALTH_TOKEN`, with the same value as on Render, and fails without it. GitHub emails you about a failed run.
+
+GitHub stops scheduled workflows after 60 days without repository activity. So a small cron job on Cloudflare Workers, outside this repository, makes the same deep check on Tuesdays and Fridays, and shows its last result at https://keepalive.bhargavp.workers.dev. When GitHub emails you that it stopped the workflow, re-enable it from the Actions tab, because only the workflow sends emails about failures.
 
 ## Kill switch and limits
 

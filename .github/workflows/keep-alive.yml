@@ -1,11 +1,12 @@
-# Keeps the free-tier services from being paused for inactivity.
+# Keeps the free-tier services from being paused for inactivity, and emails the owner when one is broken.
 # - Daily: wakes the Render service (GET /api/health).
-# - Weekly: GET /api/health/deep, which touches MongoDB Atlas (paused after 30 days with
-#   no connections), LiveKit, Deepgram and Gemini, and fails loudly if any of them is down.
-# GitHub disables scheduled workflows after 60 days without repository activity and emails
-# the owner; re-enable it from the Actions tab (one click) when that happens.
+# - Monday and Thursday: GET /api/health/deep, which uses MongoDB Atlas (paused after 30 days
+#   without connections), LiveKit, Deepgram and Gemini, and fails if any of them is down.
+# GitHub stops scheduled workflows after 60 days without repository activity and emails the owner.
+# A cron job on Cloudflare makes the same deep check, so nothing is paused if that happens;
+# this workflow also fails when that job has stopped working.
 #
-# No setup needed. If the repository secret HEALTH_TOKEN (same value as on Render) exists, the weekly check also runs.
+# Needs the repository secret HEALTH_TOKEN, with the same value as on Render.
 name: Keep alive
 on:
   schedule:
@@ -13,13 +14,14 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  API_URL: https://debrief-api-vha3.onrender.com
 jobs:
   ping:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Wake the API
-        env:
-          API_URL: https://debrief-api-vha3.onrender.com
         run: |
           for i in 1 2 3 4 5 6; do
             code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 90 "$API_URL/api/health" || true)
@@ -28,11 +30,16 @@ jobs:
             sleep 20
           done
           exit 1
-      - name: Deep check (weekly, or on manual run)
+      - name: Deep check (Monday, Thursday and manual runs)
         env:
-          API_URL: https://debrief-api-vha3.onrender.com
           HEALTH_TOKEN: ${{ secrets.HEALTH_TOKEN }}
         run: |
-          if [ -z "$HEALTH_TOKEN" ]; then echo "HEALTH_TOKEN is not set; skipping"; exit 0; fi
-          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$(date -u +%u)" != "1" ]; then echo "Not Monday; skipping"; exit 0; fi
-          curl -sf --max-time 60 -H "Authorization: Bearer $HEALTH_TOKEN" "$API_URL/api/health/deep" | tee deep.json
+          if [ -z "$HEALTH_TOKEN" ]; then echo "::error::The HEALTH_TOKEN secret is missing"; exit 1; fi
+          case "$GITHUB_EVENT_NAME-$(date -u +%u)" in
+            schedule-1 | schedule-4 | workflow_dispatch-*) ;;
+            *) echo "Not Monday or Thursday"; exit 0 ;;
+          esac
+          curl -s --fail-with-body --max-time 60 -H "Authorization: Bearer $HEALTH_TOKEN" "$API_URL/api/health/deep"
+      - name: The Cloudflare job still works
+        if: ${{ !cancelled() }}
+        run: curl -s --fail-with-body --max-time 30 --retry 2 https://keepalive.bhargavp.workers.dev/
